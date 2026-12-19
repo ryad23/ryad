@@ -138,11 +138,11 @@ void main() {
 
     testWidgets('시도를 탭하면 칠해지고 저장된다', (tester) async {
       final store = await pumpKorea(tester);
-      expect(find.text('/ 16 시·도'), findsOneWidget);
+      expect(find.text('다녀온 시·도를 눌러 칠해 보세요', findRichText: true), findsOneWidget);
       await tapRegion(tester, sido, '11');
       expect(store.isVisited('korea:11'), isTrue);
-      expect(find.text('6%'), findsOneWidget); // 1/16
-      expect(find.text('서울특별시'), findsWidgets); // 선택 패널
+      expect(find.text('시·도 16곳 중 1곳 다녀왔어요', findRichText: true), findsOneWidget);
+      expect(find.text('서울특별시', findRichText: true), findsWidgets); // 선택 패널
       final reopened = await tester.runAsync(VisitStore.load);
       expect(reopened!.isVisited('korea:11'), isTrue);
     });
@@ -151,16 +151,16 @@ void main() {
       final store = await pumpKorea(tester);
       await tester.tap(find.text('시·군·구'));
       await tester.pump();
-      await waitFor(tester, find.text('/ 256 시·군·구'));
+      await waitFor(tester, find.text('다녀온 시·군·구를 눌러 칠해 보세요', findRichText: true));
       await tapRegion(tester, sgg, '11110');
       expect(store.isVisited('korea:11110'), isTrue);
-      expect(find.text('종로구'), findsWidgets);
+      expect(find.textContaining('종로구', findRichText: true), findsWidgets);
     });
 
     testWidgets('읍·면·동으로 나누면 그 안을 따로 칠한다', (tester) async {
       final store = await pumpKorea(tester);
       await tester.tap(find.text('시·군·구'));
-      await waitFor(tester, find.text('/ 256 시·군·구'));
+      await waitFor(tester, find.text('다녀온 시·군·구를 눌러 칠해 보세요', findRichText: true));
       await tapRegion(tester, sgg, '11110');
       await tester.tap(find.byKey(const Key('detail-switch')));
       await tester.pump();
@@ -172,8 +172,8 @@ void main() {
       }
       await tapRegion(tester, emd, 'H1111053000'); // 사직동
       expect(store.isVisited('korea:H1111053000'), isTrue);
-      expect(find.text('사직동'), findsWidgets);
-      expect(find.text('종로구 전체'), findsOneWidget);
+      expect(find.textContaining('사직동', findRichText: true), findsWidgets);
+      expect(find.text('종로구로 돌아가기'), findsOneWidget);
     });
 
     testWidgets('읍·면에서 리를 고르면 기록된다', (tester) async {
@@ -187,12 +187,12 @@ void main() {
       final emd = loadMap('assets/maps/emd/41820.json');
       await tapRegion(tester, emd, 'H4182025000'); // 가평읍: 처음엔 선택만
       expect(store.isVisited('korea:H4182025000'), isFalse);
-      await tester.tap(find.text('리 고르기 0/14'));
+      await tester.tap(find.text('리 고르기'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('읍내리'));
       await tester.pump();
       expect(store.isVisited('korea:L4182025021'), isTrue);
-      expect(find.text('1 / 14곳 다녀왔어요'), findsOneWidget);
+      expect(find.text('14곳 중 1곳 다녀왔어요'), findsOneWidget);
     });
 
     testWidgets('사진을 넣으면 저장되고, 사진 있는 곳은 탭해도 안 지워진다', (tester) async {

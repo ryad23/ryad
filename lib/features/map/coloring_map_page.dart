@@ -8,6 +8,7 @@ import '../../core/models/region.dart';
 import '../../core/storage/map_prefs.dart';
 import '../../core/storage/photo_store.dart';
 import '../../core/storage/visit_store.dart';
+import '../../core/text/korean.dart';
 import '../../core/theme/app_theme.dart';
 import 'map_painter.dart';
 import 'region_shape.dart';
@@ -193,6 +194,25 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
     return RegionFill(amount: amount, photo: photo);
   }
 
+  /// 이 시·도 안에서 다녀온 시·군·구 수, 이 시·군·구 안에서 다녀온 읍·면·동 수.
+  int _insideCount(String code) {
+    final prefix = '${widget.scope.name}:';
+    final inside = <String>{};
+    for (final k in {...widget.store.visitedKeys, ...?_photos?.keys}) {
+      if (!k.startsWith(prefix)) continue;
+      final c = k.substring(prefix.length);
+      final detail = c.startsWith('H') || c.startsWith('L');
+      if (code.length == 2) {
+        final sgg = detail ? (c.length >= 6 ? c.substring(1, 6) : null) : (c.length == 5 ? c : null);
+        if (sgg != null && sgg.startsWith(code)) inside.add(sgg);
+      } else if (code.length == 5 && detail) {
+        final emd = c.startsWith('H') ? c : _ri?.emdOf(c);
+        if (emd != null && emd.length >= 6 && emd.substring(1, 6) == code) inside.add(emd);
+      }
+    }
+    return inside.length;
+  }
+
   // ---------- 동작 ----------
 
   void _onTap(RegionMap map, Offset local, Size size) {
@@ -233,11 +253,11 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: Text('${r.name} 지우기'),
-          content: const Text('넣어 둔 사진도 함께 지워져요.'),
+          title: Text('${r.name} 기록을 지울까요?'),
+          content: const Text('칠한 색과 넣어 둔 사진 1장을 지워요. 지운 사진은 되돌릴 수 없어요.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('취소')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('지우기')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('사진까지 지우기')),
           ],
         ),
       );
@@ -294,6 +314,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
                 }).length;
                 final sel = _selected;
                 return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _Header(
                       title: widget.title,
@@ -316,29 +337,33 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
                         children: [
                           Positioned.fill(
                             child: InteractiveViewer(
-                          key: _viewerKey,
+                              key: _viewerKey,
                               transformationController: _transform,
                               minScale: 1,
                               maxScale: 24,
                               child: LayoutBuilder(
                                 builder: (context, c) {
                                   final size = c.biggest;
-                                  return GestureDetector(
-                                    key: const Key('coloring-map'),
-                                    behavior: HitTestBehavior.opaque,
-                                    onTapUp: (d) => _onTap(map, d.localPosition, size),
-                                    child: CustomPaint(
-                                      size: size,
-                                      painter: MapPainter(
-                                        map: map,
-                                        groups: _groups,
-                                        detailOf: _detailOf,
-                                        colors: MapColors(accent: accent),
-                                        fillOf: fill,
-                                        zoom: _zoom,
-                                        selected: sel,
-                                        textScale: MediaQuery.textScalerOf(context).scale(1),
-                                        fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+                                  return Semantics(
+                                    label: '${widget.title} 지도',
+                                    hint: '지역을 누르면 칠하거나 지워요',
+                                    child: GestureDetector(
+                                      key: const Key('coloring-map'),
+                                      behavior: HitTestBehavior.opaque,
+                                      onTapUp: (d) => _onTap(map, d.localPosition, size),
+                                      child: CustomPaint(
+                                        size: size,
+                                        painter: MapPainter(
+                                          map: map,
+                                          groups: _groups,
+                                          detailOf: _detailOf,
+                                          colors: MapColors(accent: accent),
+                                          fillOf: fill,
+                                          zoom: _zoom,
+                                          selected: sel,
+                                          textScale: MediaQuery.textScalerOf(context).scale(1),
+                                          fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+                                        ),
                                       ),
                                     ),
                                   );
@@ -347,9 +372,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
                             ),
                           ),
                           Positioned(
-                            right: 14,
-                            bottom: sel == null ? 18 : null,
-                            top: sel == null ? null : 12,
+                            right: 12,
+                            top: 12,
                             child: _ZoomButtons(
                               onIn: () => _zoomBy(1.8),
                               onOut: () => _zoomBy(1 / 1.8),
@@ -379,10 +403,13 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
     final riDone = ris.where((r) => widget.store.isVisited(_key(r.code))).length;
     final visited = widget.store.isVisited(key);
     final canDetail = _l.detailAssetDir != null && !isEmd;
+    final inside = visited || isEmd ? 0 : _insideCount(sel.code);
     final status = visited
         ? '다녀왔어요'
-        : f.amount > 0
-        ? (ris.isNotEmpty ? '리 $riDone / ${ris.length}곳 다녀왔어요' : '일부 다녀왔어요')
+        : riDone > 0
+        ? '리 ${ris.length}곳 중 $riDone곳 다녀왔어요'
+        : inside > 0
+        ? '안쪽 ${sel.code.length == 2 ? '시·군·구' : '읍·면·동'} $inside곳을 다녀왔어요'
         : '아직 안 가 봤어요';
     return _RegionCard(
       title: sel.name,
@@ -395,8 +422,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
       hasPhoto: photos?.hasPhoto(key) ?? false,
       canPhoto: photos != null,
       detailed: canDetail ? _prefs.isDetailed(sel.code) : null,
-      riLabel: ris.isEmpty ? null : '리 고르기 $riDone/${ris.length}',
-      backLabel: parent == null ? null : '${parent.name} 전체',
+      riLabel: ris.isEmpty ? null : '리 고르기',
+      backLabel: parent == null ? null : '${withRo(parent.name)} 돌아가기',
       onColor: () => widget.store.toggle(key),
       onClear: () => _clear(sel),
       onPhoto: () => _pickPhoto(sel),
@@ -435,70 +462,43 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
-    final pct = total == 0 ? 0.0 : visited / total;
-    return ColoredBox(
-      color: AppColors.paper,
+    const base = TextStyle(fontSize: 14.5, color: AppColors.muted, height: 1.4);
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: AppColors.paper,
+        border: Border(bottom: BorderSide(color: AppColors.line)),
+      ),
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 10, 18, 12),
+          padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.muted),
-                    ),
-                  ),
-                  if (layers.length > 1) _Pills(labels: layers, selected: layer, onSelect: onLayer),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    '$visited',
-                    style: TextStyle(
-                      fontSize: 40,
-                      height: 1.1,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -1.5,
-                      color: accent,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '/ $total $unit',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.ink),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '${(pct * 100).round()}%',
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.muted),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: SizedBox(
-                  height: 4,
-                  child: Stack(
-                    children: [
-                      Container(color: AppColors.line),
-                      FractionallySizedBox(
-                        widthFactor: pct,
-                        child: Container(color: accent),
+              Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.6)),
+              const SizedBox(height: 2),
+              // 숫자는 실제 기록에서만 나온다. 기록이 없으면 처음 할 일을 알려 준다.
+              Text.rich(
+                key: const Key('map-summary'),
+                visited == 0
+                    ? TextSpan(text: '다녀온 ${withObj(unit)} 눌러 칠해 보세요', style: base)
+                    : TextSpan(
+                        style: base,
+                        children: [
+                          TextSpan(text: '$unit $total곳 중 '),
+                          TextSpan(
+                            text: '$visited곳',
+                            style: TextStyle(color: accent, fontWeight: FontWeight.w700),
+                          ),
+                          const TextSpan(text: ' 다녀왔어요'),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
               ),
+              if (layers.length > 1) ...[
+                const SizedBox(height: 4),
+                _Tabs(labels: layers, selected: layer, onSelect: onLayer),
+              ] else
+                const SizedBox(height: 12),
             ],
           ),
         ),
@@ -507,8 +507,9 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _Pills extends StatelessWidget {
-  const _Pills({required this.labels, required this.selected, required this.onSelect});
+/// 지도 단계 고르기. 실행 버튼과 헷갈리지 않게 밑줄 탭으로 둔다.
+class _Tabs extends StatelessWidget {
+  const _Tabs({required this.labels, required this.selected, required this.onSelect});
 
   final List<String> labels;
   final int selected;
@@ -516,47 +517,40 @@ class _Pills extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: AppColors.line.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(20)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            GestureDetector(
+    final accent = Theme.of(context).colorScheme.primary;
+    return Row(
+      children: [
+        for (var i = 0; i < labels.length; i++)
+          Semantics(
+            selected: i == selected,
+            button: true,
+            child: InkWell(
               onTap: () => onSelect(i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              child: Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                margin: const EdgeInsets.only(right: 18),
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: i == selected ? AppColors.card : Colors.transparent,
-                  borderRadius: BorderRadius.circular(17),
-                  boxShadow: i == selected
-                      ? [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 6,
-                            offset: const Offset(0, 1),
-                          ),
-                        ]
-                      : null,
+                  border: Border(bottom: BorderSide(color: i == selected ? accent : Colors.transparent, width: 2.5)),
                 ),
                 child: Text(
                   labels[i],
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 15,
                     fontWeight: i == selected ? FontWeight.w700 : FontWeight.w500,
                     color: i == selected ? AppColors.ink : AppColors.muted,
                   ),
                 ),
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }
 
+/// 확대·축소·전체 보기. 지도 앱처럼 한 묶음으로 붙여 둔다.
 class _ZoomButtons extends StatelessWidget {
   const _ZoomButtons({required this.onIn, required this.onOut, required this.onReset});
 
@@ -566,24 +560,31 @@ class _ZoomButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget b(IconData icon, String tip, VoidCallback f) => Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Tooltip(
-        message: tip,
-        child: Material(
-          color: AppColors.card,
-          shape: const CircleBorder(side: BorderSide(color: AppColors.line)),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: f,
-            child: SizedBox(width: 42, height: 42, child: Icon(icon, size: 20, color: AppColors.ink)),
-          ),
-        ),
+    Widget b(IconData icon, String tip, VoidCallback f) => Tooltip(
+      message: tip,
+      child: InkWell(
+        onTap: f,
+        child: SizedBox(width: 48, height: 48, child: Icon(icon, size: 22, color: AppColors.ink)),
       ),
     );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [b(Icons.add, '확대', onIn), b(Icons.remove, '축소', onOut), b(Icons.crop_free, '전체 보기', onReset)],
+    const div = SizedBox(width: 48, child: Divider(height: 1, thickness: 1, color: AppColors.line));
+    return Material(
+      color: AppColors.card,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: AppColors.line),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          b(Icons.add, '확대', onIn),
+          div,
+          b(Icons.remove, '축소', onOut),
+          div,
+          b(Icons.fit_screen_outlined, '전체 보기', onReset),
+        ],
+      ),
     );
   }
 }
@@ -637,107 +638,126 @@ class _RegionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final thumbColor = Color.lerp(AppColors.land, swatch, amount >= 1 ? 1 : (amount > 0 ? 0.5 : 0))!;
+    // 지도 아래에 붙는 판. 떠 있는 카드 대신 위쪽 선 하나로 지도와 나눈다.
     return Container(
       key: const Key('selection-panel'),
-      margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.line),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 24, offset: const Offset(0, 6))],
+        border: Border(top: BorderSide(color: AppColors.line)),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+        padding: const EdgeInsets.fromLTRB(20, 12, 8, 14),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                _Thumb(photo: photo, color: thumbColor),
-                const SizedBox(width: 14),
+                if (photo != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(
+                      width: 52,
+                      height: 52,
+                      child: RawImage(image: photo, fit: BoxFit.cover),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (path.isNotEmpty)
-                        Text(
-                          path,
-                          style: const TextStyle(fontSize: 12.5, color: AppColors.muted, fontWeight: FontWeight.w500),
-                          overflow: TextOverflow.ellipsis,
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: title,
+                              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.4),
+                            ),
+                            if (path.isNotEmpty)
+                              TextSpan(
+                                text: '  $path',
+                                style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                              ),
+                          ],
                         ),
-                      Text(
-                        title,
-                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5),
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 2),
-                      Text(
-                        status,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: amount > 0 ? swatch : AppColors.muted,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      Row(
+                        children: [
+                          // 상태 표시: 버튼과 다르게 작은 점과 글자만 쓴다.
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: amount > 0 || visited ? swatch : null,
+                              border: Border.all(color: amount > 0 || visited ? swatch : AppColors.muted),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              status,
+                              style: const TextStyle(fontSize: 13.5, color: AppColors.ink),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
                 IconButton(
                   tooltip: '닫기',
-                  icon: const Icon(Icons.close, size: 20, color: AppColors.muted),
+                  icon: const Icon(Icons.close, size: 22, color: AppColors.muted),
                   onPressed: onClose,
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
                   if (visited)
-                    _Chip(icon: Icons.format_color_reset_outlined, label: '지우기', onTap: onClear)
+                    _Chip(label: '지우기', onTap: onClear)
                   else
-                    _Chip(icon: Icons.format_color_fill, label: '칠하기', onTap: onColor, filled: true),
-                  if (canPhoto)
-                    _Chip(
-                      icon: Icons.add_photo_alternate_outlined,
-                      label: hasPhoto ? '사진 바꾸기' : '사진 넣기',
-                      onTap: onPhoto,
-                      filled: visited && !hasPhoto,
-                    ),
-                  if (hasPhoto) _Chip(icon: Icons.hide_image_outlined, label: '사진 빼기', onTap: onRemovePhoto),
-                  if (riLabel != null) _Chip(icon: Icons.checklist_rounded, label: riLabel!, onTap: onRi),
-                  if (backLabel != null) _Chip(icon: Icons.arrow_upward_rounded, label: backLabel!, onTap: onBack),
+                    _Chip(label: '칠하기', onTap: onColor, filled: true),
+                  if (canPhoto) _Chip(label: hasPhoto ? '사진 바꾸기' : '사진 넣기', onTap: onPhoto),
+                  if (hasPhoto) _Chip(label: '사진 빼기', onTap: onRemovePhoto),
+                  if (riLabel != null) _Chip(label: riLabel!, onTap: onRi),
+                  if (backLabel != null) _Chip(label: backLabel!, onTap: onBack),
                 ],
               ),
             ),
             if (detailed != null) ...[
               const SizedBox(height: 6),
-              InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => onDetail(!detailed!),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 6, 8, 2),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.grid_view_rounded, size: 18, color: AppColors.muted),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('읍·면·동으로 나눠 칠하기', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                            Text(
-                              '이 지역만 더 자세히 나눠요. 읍·면에서는 리도 고를 수 있어요.',
-                              style: TextStyle(fontSize: 12, color: AppColors.muted),
-                            ),
-                          ],
+              MergeSemantics(
+                child: InkWell(
+                  onTap: () => onDetail(!detailed!),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(0, 6, 4, 0),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('읍·면·동으로 나눠 칠하기', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                              Text(
+                                '이 시·군·구만 읍·면·동 단위로 칠해요. 읍·면은 리까지 고를 수 있어요.',
+                                style: TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.35),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      Switch(key: const Key('detail-switch'), value: detailed!, onChanged: onDetail),
-                    ],
+                        Switch(key: const Key('detail-switch'), value: detailed!, onChanged: onDetail),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -749,29 +769,10 @@ class _RegionCard extends StatelessWidget {
   }
 }
 
-class _Thumb extends StatelessWidget {
-  const _Thumb({required this.photo, required this.color});
-
-  final ui.Image? photo;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: SizedBox(
-        width: 56,
-        height: 56,
-        child: photo == null ? ColoredBox(color: color) : RawImage(image: photo, fit: BoxFit.cover),
-      ),
-    );
-  }
-}
-
+/// 선택한 지역에 할 일. 높이 44, 모서리는 덜 둥글게.
 class _Chip extends StatelessWidget {
-  const _Chip({required this.icon, required this.label, required this.onTap, this.filled = false});
+  const _Chip({required this.label, required this.onTap, this.filled = false});
 
-  final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool filled;
@@ -779,30 +780,25 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(8),
+      side: BorderSide(color: filled ? accent : AppColors.groupEdge.withValues(alpha: 0.6)),
+    );
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: Material(
         color: filled ? accent : AppColors.card,
-        shape: StadiumBorder(side: BorderSide(color: filled ? accent : AppColors.line)),
+        shape: shape,
         child: InkWell(
-          customBorder: const StadiumBorder(),
+          customBorder: shape,
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 17, color: filled ? Colors.white : AppColors.ink),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: filled ? Colors.white : AppColors.ink,
-                  ),
-                ),
-              ],
+          child: Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: filled ? Colors.white : AppColors.ink),
             ),
           ),
         ),
@@ -840,11 +836,11 @@ class _RiSheet extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '$title의 리',
+                            '$title 리 목록',
                             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5),
                           ),
                           Text(
-                            '$done / ${ris.length}곳 다녀왔어요',
+                            done == 0 ? '다녀온 리를 골라 주세요' : '${ris.length}곳 중 $done곳 다녀왔어요',
                             style: TextStyle(
                               fontSize: 13,
                               color: done > 0 ? accent : AppColors.muted,
@@ -880,7 +876,6 @@ class _RiSheet extends StatelessWidget {
                       title: Text(r.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
                       controlAffinity: ListTileControlAffinity.trailing,
                       activeColor: accent,
-                      dense: true,
                     );
                   },
                 ),
