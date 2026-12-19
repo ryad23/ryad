@@ -1,0 +1,52 @@
+# 색칠지도 경계 데이터 (2026-12-19 확보)
+
+## 한눈에
+
+| 파일 | 내용 | 개수 | 크기 (gzip) | 키 |
+|---|---|---|---|---|
+| sgg_5pct.geojson | 시군구 경계 (일반구 단위, 5% 단순화) | 256 | 382 KB (90 KB) | `sgg`(5자리), `code10` |
+| sgg_5pct.topojson | 위와 같음, TopoJSON | 256 | 157 KB (47 KB) | 같음 |
+| parent_city_5pct.geojson | 일반구를 둔 시 13곳 (수원·성남·안양·부천·안산·고양·용인·화성·청주·천안·포항·창원·전주) | 13 | 22 KB | `city`, `code10` |
+| sido_5pct.geojson | 시도 경계 | 16 | 172 KB (49 KB) | `sido`(2자리) |
+| world_kor_4pct.geojson | 세계 국가 경계, 한국 시점(KOR worldview) | 250 | 481 KB (166 KB) | `ADM0_A3`, `ISO_A2_EH`, `NAME_KO` |
+| world_kor_4pct.topojson | 위와 같음, TopoJSON | 250 | 248 KB (80 KB) | 같음 |
+| sgg_mapping.csv | 목록 파일의 시/군/구 268개 + 세종 → 경계 파일·키 매핑 | 269 | | |
+| old_new_codes.csv | 옛 코드(29·46·42·45, 인천 개편 전) → 새 코드 | | | |
+
+좌표계는 모두 WGS84 (EPSG:4326).
+
+## 출처와 라이선스
+
+### 국내: vuski/admdongkor `ver20261001` (2026-10-01 기준)
+- https://github.com/vuski/admdongkor
+- 원자료: 통계청 SGIS 행정동 경계, **공공누리 제1유형(출처표시)**. 저장소 가공 데이터는 **CC BY 4.0**.
+- 상업적 이용(구글 플레이 유료 앱 포함) 가능. 조건은 출처표시뿐.
+- 앱 안 "정보/라이선스" 화면에 표기 예:
+  `행정구역 경계: 통계청 SGIS(공공누리 제1유형), vuski/admdongkor (CC BY 4.0) 가공`
+- 자세한 문구는 LICENSE-DATA-admdongkor.txt §3 참고.
+- 행정동 3,559개를 `sgg` 기준으로 합쳐(dissolve) 시군구로 만들었음. 전남광주통합특별시(12), 강원(51), 전북(52), 인천 2026.7 개편(제물포구·영종구·서해구·검단구)이 이미 반영됨.
+
+### 해외: Natural Earth 10m admin 0 countries, KOR 시점 (v5.2.0-pre)
+- https://github.com/nvkelso/natural-earth-vector (`geojson/ne_10m_admin_0_countries_kor.geojson`)
+- **퍼블릭 도메인**. 출처표시 의무 없음 (권장: "Made with Natural Earth").
+- KOR 시점 파일은 분쟁지역 경계를 한국 정부 입장에 맞춘 버전.
+- 원본 13 MB → 4% 단순화. `NAME_KO`(한국어 국가명) 포함.
+- 주의: `ISO_A2`가 -99인 곳이 있어(프랑스·노르웨이·코소보 등) 키는 `ISO_A2_EH` 또는 `ADM0_A3`을 쓸 것.
+
+## 법정동코드와의 매칭 결과
+- 목록 파일 시/군/구 268개 중 **255개는 앞 5자리가 경계의 `sgg`와 그대로 일치**. 이름 차이 0건.
+- 나머지 13개는 일반구를 둔 "시" 자체(예: 수원시 41110). 경계에는 하위 구만 있어서 하위 구를 합친 parent_city_5pct.geojson을 따로 만듦.
+- 세종특별자치시: 목록엔 시/도(36)만 있고, 경계엔 sgg 36110 하나. 시도 단위로 칠하면 됨.
+- 조인 규칙: `법정동코드.slice(0,5) == sgg`.
+- 참고: 경계는 행정동 기준이지만 시군구 단계에선 행정기관코드와 법정동코드 앞 5자리가 같아서 바로 조인됨.
+
+## 옛 코드 → 새 코드
+- 강원 42→51, 전북 45→52: 앞 2자리만 바꾸면 됨.
+- 광주(29)·전남(46) → 12: **27개 중 20개는 뒤 3자리도 바뀜** (예: 광양 46230→12190, 고흥 46770→12740, 광주 5개 구 전부). 목포·여수·순천·나주·담양·곡성·구례 7곳만 앞 2자리 교체로 맞음. old_new_codes.csv 사용.
+- 인천 중구·동구·서구는 2026.7.1에 경계가 바뀌어 1:1 대응이 없음.
+
+## 다시 만드는 법
+```
+npx mapshaper HangJeongDong_ver20261001.geojson -dissolve sgg copy-fields=sggnm,sido,sidonm \
+  -each 'code10=sgg+"00000"' -simplify 5% keep-shapes -o sgg_5pct.geojson precision=0.0001
+```
