@@ -18,14 +18,15 @@ void main() {
     expect(reloaded.isVisited('korea:11'), isFalse);
   });
 
-  testWidgets('tapping a province colors it', (tester) async {
+  testWidgets('app opens on the Korea map tab', (tester) async {
     final store = await VisitStore.load();
     await tester.pumpWidget(TravelColorMapApp(store: store));
-    expect(find.text('0 / 16 곳 색칠함'), findsOneWidget);
-
-    await tester.tap(find.text('서울특별시'));
-    await tester.pump();
-    expect(find.text('1 / 16 곳 색칠함'), findsOneWidget);
-    expect(store.isVisited('korea:11'), isTrue);
+    // 지도 자산 로딩을 기다린다 (탭 동작은 korea_map_test.dart에서 확인).
+    for (var i = 0; i < 50 && find.text('0 / 16').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
+    expect(find.text('국내 색칠지도'), findsOneWidget);
+    expect(find.text('0 / 16'), findsOneWidget);
   });
 }
