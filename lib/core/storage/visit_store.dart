@@ -17,9 +17,7 @@ class VisitStore extends ChangeNotifier {
   static Future<VisitStore> load() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_prefsKey);
-    final codes = raw == null
-        ? <String>{}
-        : (jsonDecode(raw) as List<dynamic>).cast<String>().toSet();
+    final codes = raw == null ? <String>{} : (jsonDecode(raw) as List<dynamic>).cast<String>().toSet();
     return VisitStore._(prefs, codes);
   }
 
@@ -27,8 +25,7 @@ class VisitStore extends ChangeNotifier {
 
   bool isVisited(String key) => _visited.contains(key);
 
-  int countWithPrefix(String prefix) =>
-      _visited.where((k) => k.startsWith(prefix)).length;
+  int countWithPrefix(String prefix) => _visited.where((k) => k.startsWith(prefix)).length;
 
   Future<void> toggle(String key) async {
     if (!_visited.remove(key)) _visited.add(key);
@@ -42,6 +39,5 @@ class VisitStore extends ChangeNotifier {
     await _save();
   }
 
-  Future<void> _save() =>
-      _prefs.setString(_prefsKey, jsonEncode(_visited.toList()..sort()));
+  Future<void> _save() => _prefs.setString(_prefsKey, jsonEncode(_visited.toList()..sort()));
 }

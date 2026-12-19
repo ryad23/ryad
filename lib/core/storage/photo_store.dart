@@ -31,8 +31,7 @@ class PhotoStore extends ChangeNotifier {
   static Future<PhotoStore> instance() => _instance ??= _load();
 
   @visibleForTesting
-  static void setInstanceForTest(PhotoStore? store) =>
-      _instance = store == null ? null : Future.value(store);
+  static void setInstanceForTest(PhotoStore? store) => _instance = store == null ? null : Future.value(store);
 
   @visibleForTesting
   static Future<PhotoStore> forTest(Directory dir) async =>
@@ -44,9 +43,7 @@ class PhotoStore extends ChangeNotifier {
     final dir = Directory('${docs.path}/photos');
     if (!dir.existsSync()) dir.createSync(recursive: true);
     final raw = prefs.getString(_prefsKey);
-    final files = raw == null
-        ? <String, String>{}
-        : (jsonDecode(raw) as Map<String, dynamic>).cast<String, String>();
+    final files = raw == null ? <String, String>{} : (jsonDecode(raw) as Map<String, dynamic>).cast<String, String>();
     files.removeWhere((_, f) => !File('${dir.path}/$f').existsSync());
     return PhotoStore._(prefs, dir, files);
   }
@@ -73,7 +70,8 @@ class PhotoStore extends ChangeNotifier {
   /// [source] 파일을 복사해 [key] 지역의 사진으로 쓴다.
   Future<void> setPhoto(String key, File source) async {
     final ext = source.path.contains('.') ? source.path.split('.').last.toLowerCase() : 'jpg';
-    final name = '${key.replaceAll(RegExp(r'[^A-Za-z0-9]'), '_')}_'
+    final name =
+        '${key.replaceAll(RegExp(r'[^A-Za-z0-9]'), '_')}_'
         '${DateTime.now().millisecondsSinceEpoch}.$ext';
     await source.copy('${_dir.path}/$name');
     await _deleteFile(key);

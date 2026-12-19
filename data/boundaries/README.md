@@ -50,3 +50,10 @@
 npx mapshaper HangJeongDong_ver20261001.geojson -dissolve sgg copy-fields=sggnm,sido,sidonm \
   -each 'code10=sgg+"00000"' -simplify 5% keep-shapes -o sgg_5pct.geojson precision=0.0001
 ```
+
+## 읍·면·동(행정동) 경계 — emd_8pct.geojson
+- vuski/admdongkor `HangJeongDong_ver20261001.geojson`(3,559개)을 `npx mapshaper -simplify 8% keep-shapes`로 줄인 것.
+- 앱 자산은 `python3 tool/build_emd_assets.py data/boundaries/emd_8pct.geojson data/boundaries/sido_5pct.geojson <법정동 목록.txt> assets/maps`
+  로 만든다(시·군·구별 `assets/maps/emd/<sgg>.json`, 리 색인 `assets/maps/ri.json`).
+- 리는 공개 경계(모양) 데이터가 없어 지도에는 그리지 않고, 법정동 목록으로 읍·면 아래 리를 고르게 한다.
+  북한 지역 읍·면(파주 군내·진동·진서면, 철원 근동면 등 8곳)의 리는 경계가 없어 빠진다.

@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'core/storage/map_prefs.dart';
 import 'core/storage/visit_store.dart';
+import 'core/theme/app_theme.dart';
 import 'features/korea_map/korea_map_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/world_map/world_map_screen.dart';
@@ -12,14 +14,15 @@ class TravelColorMapApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '여행 색칠지도',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorSchemeSeed: const Color(0xFF2E7D6B),
-        useMaterial3: true,
+    final prefs = MapPrefs.current;
+    return ListenableBuilder(
+      listenable: prefs,
+      builder: (context, _) => MaterialApp(
+        title: '여행 색칠지도',
+        debugShowCheckedModeBanner: false,
+        theme: buildAppTheme(prefs.accent.color),
+        home: HomeShell(store: store),
       ),
-      home: HomeShell(store: store),
     );
   }
 }
@@ -46,17 +49,19 @@ class _HomeShellState extends State<HomeShell> {
     ];
     return Scaffold(
       body: IndexedStack(index: _index, children: pages),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.map_outlined), label: '국내'),
-          NavigationDestination(icon: Icon(Icons.public), label: '해외'),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            label: '설정',
-          ),
-        ],
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.line)),
+        ),
+        child: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: (i) => setState(() => _index = i),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: '국내'),
+            NavigationDestination(icon: Icon(Icons.public_outlined), selectedIcon: Icon(Icons.public), label: '해외'),
+            NavigationDestination(icon: Icon(Icons.tune_outlined), selectedIcon: Icon(Icons.tune), label: '설정'),
+          ],
+        ),
       ),
     );
   }

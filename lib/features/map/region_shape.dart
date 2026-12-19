@@ -34,7 +34,7 @@ class RegionShape {
 /// assets/maps/*.json 을 읽은 지도 한 장. 좌표는 긴 변 1000 단위.
 class RegionMap {
   RegionMap({required this.size, required this.regions, this.source = ''})
-      : _byCode = {for (final r in regions) r.code: r};
+    : _byCode = {for (final r in regions) r.code: r};
 
   final Size size;
   final List<RegionShape> regions;
@@ -44,6 +44,7 @@ class RegionMap {
   final String source;
 
   RegionShape? operator [](String code) => _byCode[code];
+  RegionShape? byCode(String code) => _byCode[code];
 
   /// 지도 좌표 [p]의 지역. 겹치면 작은 지역을 먼저 고른다.
   /// 안에 든 지역이 없으면 [tolerance] 안에서 가장 가까운 작은 지역
@@ -77,8 +78,7 @@ class RegionMap {
   static Future<RegionMap> loadAsset(String asset) async {
     final hit = _cache[asset];
     if (hit != null) return hit;
-    final m = RegionMap.fromJson(
-        jsonDecode(await rootBundle.loadString(asset)) as Map<String, dynamic>);
+    final m = RegionMap.fromJson(jsonDecode(await rootBundle.loadString(asset)) as Map<String, dynamic>);
     return _cache[asset] = m;
   }
 
@@ -98,14 +98,16 @@ class RegionMap {
       }
       final l = (r['label'] as List?)?.cast<num>();
       final b = path.getBounds();
-      regions.add(RegionShape(
-        code: r['code'] as String,
-        name: r['name'] as String,
-        group: r['group'] as String?,
-        path: path,
-        label: l == null ? b.center : Offset(l[0].toDouble(), l[1].toDouble()),
-        room: (r['room'] as num?)?.toDouble() ?? 0,
-      ));
+      regions.add(
+        RegionShape(
+          code: r['code'] as String,
+          name: r['name'] as String,
+          group: r['group'] as String?,
+          path: path,
+          label: l == null ? b.center : Offset(l[0].toDouble(), l[1].toDouble()),
+          room: (r['room'] as num?)?.toDouble() ?? 0,
+        ),
+      );
     }
     return RegionMap(
       size: Size((data['width'] as num).toDouble(), (data['height'] as num).toDouble()),

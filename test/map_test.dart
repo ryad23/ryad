@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:travel_color_map/core/models/region.dart';
+import 'package:travel_color_map/core/storage/map_prefs.dart';
 import 'package:travel_color_map/core/storage/photo_store.dart';
 import 'package:travel_color_map/core/storage/visit_store.dart';
 import 'package:travel_color_map/features/korea_map/korea_map_screen.dart';
@@ -52,7 +53,22 @@ void main() {
   group('지도 자산', () {
     test('시도 16개가 2026 법정동 2자리 코드로 있다', () {
       expect(sido.regions.map((r) => r.code).toSet(), {
-        '11', '12', '26', '27', '28', '30', '31', '36', '41', '43', '44', '47', '48', '50', '51', '52'
+        '11',
+        '12',
+        '26',
+        '27',
+        '28',
+        '30',
+        '31',
+        '36',
+        '41',
+        '43',
+        '44',
+        '47',
+        '48',
+        '50',
+        '51',
+        '52',
       });
     });
 
@@ -90,36 +106,42 @@ void main() {
   group('화면', () {
     late Directory tmp;
     late PhotoStore photos;
+    late MapPrefs prefs;
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
       tmp = Directory.systemTemp.createTempSync('photos');
       photos = await PhotoStore.forTest(tmp);
+      MapPrefs.resetForTest();
+      prefs = MapPrefs.current;
     });
     tearDown(() => tmp.deleteSync(recursive: true));
 
     Future<VisitStore> pumpKorea(WidgetTester tester, {Future<File?> Function()? pick}) async {
       final store = await VisitStore.load();
-      await tester.pumpWidget(MaterialApp(
-        home: ColoringMapPage(
-          title: '국내',
-          scope: RegionScope.korea,
-          layers: KoreaMapScreen.layers,
-          store: store,
-          photos: photos,
-          pickImage: pick,
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ColoringMapPage(
+            title: '국내',
+            scope: RegionScope.korea,
+            layers: KoreaMapScreen.layers,
+            store: store,
+            photos: photos,
+            prefs: prefs,
+            pickImage: pick,
+          ),
         ),
-      ));
+      );
       await waitFor(tester, find.byKey(const Key('coloring-map')));
       return store;
     }
 
     testWidgets('시도를 탭하면 칠해지고 저장된다', (tester) async {
       final store = await pumpKorea(tester);
-      expect(find.text('0 / 16'), findsOneWidget);
+      expect(find.text('/ 16 시·도'), findsOneWidget);
       await tapRegion(tester, sido, '11');
       expect(store.isVisited('korea:11'), isTrue);
-      expect(find.text('1 / 16'), findsOneWidget);
+      expect(find.text('6%'), findsOneWidget); // 1/16
       expect(find.text('서울특별시'), findsWidgets); // 선택 패널
       final reopened = await tester.runAsync(VisitStore.load);
       expect(reopened!.isVisited('korea:11'), isTrue);
@@ -129,16 +151,57 @@ void main() {
       final store = await pumpKorea(tester);
       await tester.tap(find.text('시·군·구'));
       await tester.pump();
-      await waitFor(tester, find.text('0 / 256'));
+      await waitFor(tester, find.text('/ 256 시·군·구'));
       await tapRegion(tester, sgg, '11110');
       expect(store.isVisited('korea:11110'), isTrue);
-      expect(find.text('서울특별시 종로구'), findsOneWidget);
+      expect(find.text('종로구'), findsWidgets);
+    });
+
+    testWidgets('읍·면·동으로 나누면 그 안을 따로 칠한다', (tester) async {
+      final store = await pumpKorea(tester);
+      await tester.tap(find.text('시·군·구'));
+      await waitFor(tester, find.text('/ 256 시·군·구'));
+      await tapRegion(tester, sgg, '11110');
+      await tester.tap(find.byKey(const Key('detail-switch')));
+      await tester.pump();
+      expect(prefs.isDetailed('11110'), isTrue);
+      final emd = loadMap('assets/maps/emd/11110.json');
+      for (var i = 0; i < 50; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      await tapRegion(tester, emd, 'H1111053000'); // 사직동
+      expect(store.isVisited('korea:H1111053000'), isTrue);
+      expect(find.text('사직동'), findsWidgets);
+      expect(find.text('종로구 전체'), findsOneWidget);
+    });
+
+    testWidgets('읍·면에서 리를 고르면 기록된다', (tester) async {
+      final store = await pumpKorea(tester);
+      await prefs.setDetailed('41820', true); // 가평군
+      await tester.tap(find.text('시·군·구'));
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      final emd = loadMap('assets/maps/emd/41820.json');
+      await tapRegion(tester, emd, 'H4182025000'); // 가평읍: 처음엔 선택만
+      expect(store.isVisited('korea:H4182025000'), isFalse);
+      await tester.tap(find.text('리 고르기 0/14'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('읍내리'));
+      await tester.pump();
+      expect(store.isVisited('korea:L4182025021'), isTrue);
+      expect(find.text('1 / 14곳 다녀왔어요'), findsOneWidget);
     });
 
     testWidgets('사진을 넣으면 저장되고, 사진 있는 곳은 탭해도 안 지워진다', (tester) async {
       final src = File('${tmp.path}/pick.png')
-        ..writeAsBytesSync(base64Decode(
-            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+        ..writeAsBytesSync(
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+          ),
+        );
       final store = await pumpKorea(tester, pick: () async => src);
       await tapRegion(tester, sido, '50'); // 제주 칠하고 선택
       await tester.tap(find.text('사진 넣기'));
