@@ -11,7 +11,7 @@ class Ri {
   final String name;
 }
 
-/// 읍·면(행정동 코드 "H...") → 그 안의 리 목록. assets/maps/ri.json.
+/// 읍면(행정동 코드 "H...") → 그 안의 리 목록. assets/maps/ri.json.
 class RiIndex {
   RiIndex._(this._byEmd, this._emdOfRi);
 
@@ -46,6 +46,6 @@ class RiIndex {
 
   List<Ri> risOf(String emdCode) => _byEmd[emdCode] ?? const [];
 
-  /// 리가 속한 읍·면 코드.
+  /// 리가 속한 읍면 코드.
   String? emdOf(String riCode) => _emdOfRi[riCode];
 }

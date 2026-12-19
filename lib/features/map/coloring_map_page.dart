@@ -14,7 +14,7 @@ import 'map_painter.dart';
 import 'region_shape.dart';
 import 'ri_index.dart';
 
-/// 지도 한 단계(시·도, 시·군·구, 나라).
+/// 지도 한 단계(시도, 시군구, 나라).
 class MapLayer {
   const MapLayer({required this.label, required this.asset, required this.unit, this.groupAsset, this.detailAssetDir});
 
@@ -22,21 +22,21 @@ class MapLayer {
   final String label;
   final String asset;
 
-  /// 진행률 옆에 쓰는 단위(예: "시·군·구").
+  /// 진행률 옆에 쓰는 단위(예: "시군구").
   final String unit;
 
   /// 굵은 선으로 덧그릴 상위 경계 자산.
   final String? groupAsset;
 
-  /// 지역마다 읍·면·동으로 나눠 칠할 수 있으면, 그 자산 폴더(파일 이름은 지역 코드).
+  /// 지역마다 읍면동으로 나눠 칠할 수 있으면, 그 자산 폴더(파일 이름은 지역 코드).
   final String? detailAssetDir;
 }
 
 /// 색칠지도 화면.
 ///
-/// 지역을 탭하면 칠하고, 사진을 넣으면 그 지역 모양대로 사진이 채워진다.
-/// 시·군·구는 "읍·면·동으로 나눠 칠하기"를 켜면 그 안을 따로 칠할 수 있고,
-/// 읍·면은 리 목록에서 다녀온 리를 고르면 고른 만큼 옅게 칠해진다.
+/// 지역을 누르면 고르고, 아래 판에서 칠하거나 사진을 넣는다. 사진은 그 지역 모양대로 채워진다.
+/// 시군구는 "읍면동으로 나눠 칠하기"를 켜면 그 안을 따로 칠할 수 있고,
+/// 읍면은 리 목록에서 다녀온 리를 고르면 고른 만큼 옅게 칠해진다.
 class ColoringMapPage extends StatefulWidget {
   const ColoringMapPage({
     super.key,
@@ -139,7 +139,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
         if (!mounted) return;
         setState(() => _maps[a] = m);
       } catch (_) {
-        // 읍·면·동 자산이 없는 지역은 건너뛴다
+        // 읍면동 자산이 없는 지역은 건너뛴다
       }
     }
   }
@@ -178,7 +178,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
     final ui.Image? photo = _photos?.imageFor(key);
     double amount = 0;
     if (_detailOf(code) != null) {
-      // 나눠 칠하는 시군구는 바탕을 비워 두고 읍·면·동만 칠한다
+      // 나눠 칠하는 시군구는 바탕을 비워 두고 읍면동만 칠한다
       amount = 0;
     } else if (widget.store.isVisited(key)) {
       amount = 1;
@@ -194,7 +194,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
     return RegionFill(amount: amount, photo: photo);
   }
 
-  /// 이 시·도 안에서 다녀온 시·군·구 수, 이 시·군·구 안에서 다녀온 읍·면·동 수.
+  /// 이 시도 안에서 다녀온 시군구 수, 이 시군구 안에서 다녀온 읍면동 수.
   int _insideCount(String code) {
     final prefix = '${widget.scope.name}:';
     final inside = <String>{};
@@ -227,11 +227,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
     }
     final detail = _detailOf(region.code);
     if (detail != null) region = detail.hitTest(p, tolerance: tol / 2) ?? region;
-    final key = _key(region.code);
-    final hasRi = _ri?.risOf(region.code).isNotEmpty ?? false;
-    // 사진이 있는 곳은 실수로 지워지지 않게, 리를 고르는 읍·면은 처음 누르면 선택만 한다.
-    final protect = (_photos?.hasPhoto(key) ?? false) || (hasRi && _selected?.code != region.code);
-    if (!protect) widget.store.toggle(key);
+    // 누르면 고르기만 한다. 칠하기와 사진 넣기는 아래 판의 버튼으로 한다.
     setState(() => _selected = region);
   }
 
@@ -346,7 +342,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
                                   final size = c.biggest;
                                   return Semantics(
                                     label: '${widget.title} 지도',
-                                    hint: '지역을 누르면 칠하거나 지워요',
+                                    hint: '지역을 누르면 골라져요. 칠하기는 아래 버튼으로 해요',
                                     child: GestureDetector(
                                       key: const Key('coloring-map'),
                                       behavior: HitTestBehavior.opaque,
@@ -409,7 +405,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
         : riDone > 0
         ? '리 ${ris.length}곳 중 $riDone곳 다녀왔어요'
         : inside > 0
-        ? '안쪽 ${sel.code.length == 2 ? '시·군·구' : '읍·면·동'} $inside곳을 다녀왔어요'
+        ? '안쪽 ${sel.code.length == 2 ? '시군구' : '읍면동'} $inside곳을 다녀왔어요'
         : '아직 안 가 봤어요';
     return _RegionCard(
       title: sel.name,
@@ -481,7 +477,7 @@ class _Header extends StatelessWidget {
               Text.rich(
                 key: const Key('map-summary'),
                 visited == 0
-                    ? TextSpan(text: '다녀온 ${withObj(unit)} 눌러 칠해 보세요', style: base)
+                    ? TextSpan(text: '다녀온 ${withObj(unit)} 골라 칠해 보세요', style: base)
                     : TextSpan(
                         style: base,
                         children: [
@@ -572,7 +568,7 @@ class _ZoomButtons extends StatelessWidget {
       color: AppColors.card,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(6),
         side: const BorderSide(color: AppColors.line),
       ),
       child: Column(
@@ -655,7 +651,7 @@ class _RegionCard extends StatelessWidget {
               children: [
                 if (photo != null) ...[
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(4),
                     child: SizedBox(
                       width: 52,
                       height: 52,
@@ -747,9 +743,9 @@ class _RegionCard extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('읍·면·동으로 나눠 칠하기', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                              Text('읍면동으로 나눠 칠하기', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
                               Text(
-                                '이 시·군·구만 읍·면·동 단위로 칠해요. 읍·면은 리까지 고를 수 있어요.',
+                                '이 시군구만 읍면동 단위로 칠해요. 읍면은 리까지 고를 수 있어요.',
                                 style: TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.35),
                               ),
                             ],
@@ -781,7 +777,7 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(6),
       side: BorderSide(color: filled ? accent : AppColors.groupEdge.withValues(alpha: 0.6)),
     );
     return Padding(

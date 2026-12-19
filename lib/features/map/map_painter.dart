@@ -78,7 +78,7 @@ class MapPainter extends CustomPainter {
   final MapColors colors;
   final RegionFill Function(String code) fillOf;
 
-  /// 읍·면·동으로 나눠 칠하는 지역이면 그 아래 지도.
+  /// 읍면동으로 나눠 칠하는 지역이면 그 아래 지도.
   final RegionMap? Function(String code)? detailOf;
   final ValueListenable<double> zoom;
   final RegionShape? selected;
@@ -181,7 +181,7 @@ class MapPainter extends CustomPainter {
       }
       return;
     }
-    // 나눠 칠하는 곳은 읍·면·동 이름을 먼저(자리가 날 때만)
+    // 나눠 칠하는 곳은 읍면동 이름을 먼저(자리가 날 때만)
     for (final r in map.regions) {
       final detail = detailOf?.call(r.code);
       if (detail == null) continue;
@@ -190,7 +190,7 @@ class MapPainter extends CustomPainter {
       }
     }
     for (final r in [...map.regions]..sort((a, b) => b.room.compareTo(a.room))) {
-      if (detailOf?.call(r.code) != null) continue; // 읍·면·동 이름을 대신 쓴다
+      if (detailOf?.call(r.code) != null) continue; // 읍면동 이름을 대신 쓴다
       _label(canvas, k, r, placed, size: 12.5, weight: FontWeight.w600, kind: _kind(r.code));
     }
   }

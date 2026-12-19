@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../theme/app_theme.dart';
 
-/// 지도 설정: 어느 시·군·구를 읍·면·동까지 나눠 칠할지, 색칠 색.
+/// 지도 설정: 어느 시군구를 읍면동까지 나눠 칠할지, 색칠 색.
 class MapPrefs extends ChangeNotifier {
   MapPrefs._(this._prefs, this._detailed, this._accent);
 
@@ -31,7 +31,7 @@ class MapPrefs extends ChangeNotifier {
   @visibleForTesting
   static void resetForTest() => _current = null;
 
-  /// [code](시·군·구 5자리)를 읍·면·동까지 나눠 칠하는지.
+  /// [code](시군구 5자리)를 읍면동까지 나눠 칠하는지.
   bool isDetailed(String code) => _detailed.contains(code);
   Set<String> get detailed => Set.unmodifiable(_detailed);
 

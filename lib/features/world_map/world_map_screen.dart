@@ -16,7 +16,7 @@ class WorldMapScreen extends StatelessWidget {
   Widget build(BuildContext context) => ColoringMapPage(
     title: '해외 여행',
     scope: RegionScope.world,
-    layers: const [MapLayer(label: '나라', asset: asset, unit: '나라·지역')],
+    layers: const [MapLayer(label: '나라', asset: asset, unit: '나라')],
     store: store,
   );
 }

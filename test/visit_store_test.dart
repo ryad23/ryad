@@ -27,11 +27,11 @@ void main() {
     final store = await VisitStore.load();
     await tester.pumpWidget(TravelColorMapApp(store: store));
     // 지도 자산 로딩을 기다린다 (탭 동작은 map_test.dart에서 확인).
-    for (var i = 0; i < 50 && find.text('다녀온 시·군·구를 눌러 칠해 보세요', findRichText: true).evaluate().isEmpty; i++) {
+    for (var i = 0; i < 50 && find.text('다녀온 시군구를 골라 칠해 보세요', findRichText: true).evaluate().isEmpty; i++) {
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
     }
     expect(find.text('국내 여행'), findsOneWidget);
-    expect(find.text('다녀온 시·군·구를 눌러 칠해 보세요', findRichText: true), findsOneWidget);
+    expect(find.text('다녀온 시군구를 골라 칠해 보세요', findRichText: true), findsOneWidget);
   });
 }

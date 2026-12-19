@@ -7,24 +7,24 @@ class AccentOption {
   final Color color;
 }
 
-/// 앱 전체 색과 글꼴. 종이 지도처럼 차분한 바탕에 색칠 색 하나만 진하게 쓴다.
+/// 앱 전체 색과 글꼴. 흰 바탕, 먹색 글자, 옅은 회색 땅에 색칠 색 하나만 쓴다.
 abstract final class AppColors {
-  static const paper = Color(0xFFF4F1EB); // 바탕(바다)
-  static const card = Color(0xFFFFFDF8); // 카드
-  static const ink = Color(0xFF22211F); // 글자
-  static const muted = Color(0xFF77726A); // 보조 글자
-  static const line = Color(0xFFE2DCD1); // 구분선
-  static const land = Color(0xFFE4DDD0); // 안 가 본 땅
-  static const landEdge = Color(0xFFFFFDF8); // 땅 사이 경계(흰 선)
-  static const groupEdge = Color(0xFF9C9384); // 상위 경계
-  static const highlight = Color(0xFFE0763C); // 선택 테두리
+  static const paper = Color(0xFFF7F7F5); // 바탕(바다)
+  static const card = Color(0xFFFFFFFF); // 판
+  static const ink = Color(0xFF1B1C1E); // 글자
+  static const muted = Color(0xFF6B6D70); // 보조 글자
+  static const line = Color(0xFFE3E3E0); // 구분선
+  static const land = Color(0xFFE6E5E1); // 안 가 본 땅
+  static const landEdge = Color(0xFFFFFFFF); // 땅 사이 경계(흰 선)
+  static const groupEdge = Color(0xFF8E8F92); // 상위 경계
+  static const highlight = Color(0xFF1B1C1E); // 선택 테두리
 
   static const accents = [
-    AccentOption('청록', Color(0xFF1E6F68)),
-    AccentOption('쪽빛', Color(0xFF2D5B9A)),
-    AccentOption('다홍', Color(0xFFC8553D)),
-    AccentOption('송화', Color(0xFFB8862A)),
-    AccentOption('자두', Color(0xFF7A4E8C)),
+    AccentOption('남색', Color(0xFF233B5D)),
+    AccentOption('녹색', Color(0xFF2F5747)),
+    AccentOption('와인', Color(0xFF7A2C38)),
+    AccentOption('먹색', Color(0xFF3B3D41)),
+    AccentOption('황토', Color(0xFF9C6B2A)),
   ];
 }
 
@@ -49,7 +49,7 @@ ThemeData buildAppTheme(Color accent) {
     colorScheme: scheme,
     fontFamily: 'Pretendard',
     scaffoldBackgroundColor: AppColors.paper,
-    splashFactory: InkSparkle.splashFactory,
+    splashFactory: InkRipple.splashFactory,
   );
   final text = base.textTheme.apply(bodyColor: AppColors.ink, displayColor: AppColors.ink);
   return base.copyWith(
@@ -78,7 +78,7 @@ ThemeData buildAppTheme(Color accent) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       height: 64,
-      indicatorColor: accent.withValues(alpha: 0.12),
+      indicatorColor: Colors.transparent,
       labelTextStyle: WidgetStateProperty.resolveWith(
         (s) => TextStyle(
           fontFamily: 'Pretendard',
@@ -88,21 +88,21 @@ ThemeData buildAppTheme(Color accent) {
         ),
       ),
       iconTheme: WidgetStateProperty.resolveWith(
-        (s) => IconThemeData(size: 22, color: s.contains(WidgetState.selected) ? accent : AppColors.muted),
+        (s) => IconThemeData(size: 22, color: s.contains(WidgetState.selected) ? AppColors.ink : AppColors.muted),
       ),
     ),
     dividerTheme: const DividerThemeData(color: AppColors.line, thickness: 1, space: 1),
     listTileTheme: const ListTileThemeData(iconColor: AppColors.muted),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        shape: const StadiumBorder(),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
         textStyle: const TextStyle(fontFamily: 'Pretendard', fontWeight: FontWeight.w600, fontSize: 14),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        shape: const StadiumBorder(),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         foregroundColor: AppColors.ink,
         side: const BorderSide(color: AppColors.line),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -112,13 +112,17 @@ ThemeData buildAppTheme(Color accent) {
     snackBarTheme: const SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: AppColors.ink,
-      shape: StadiumBorder(),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(6))),
     ),
-    dialogTheme: const DialogThemeData(backgroundColor: AppColors.card),
+    dialogTheme: const DialogThemeData(
+      backgroundColor: AppColors.card,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
+    ),
     bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: AppColors.card,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(12))),
     ),
   );
 }

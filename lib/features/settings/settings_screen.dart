@@ -93,13 +93,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                   ),
                 ),
-                const _Section('읍·면·동으로 나눠 칠하는 곳'),
+                const _Section('읍면동으로 나눠 칠하는 곳'),
                 if (detailed.isEmpty)
                   const Padding(
                     padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
                     child: Text(
-                      '아직 없어요. 국내 지도에서 시·군·구를 고르고 '
-                      '"읍·면·동으로 나눠 칠하기"를 켜면 여기에 보여요.',
+                      '아직 없어요. 국내 지도에서 시군구를 고르고 '
+                      '"읍면동으로 나눠 칠하기"를 켜면 여기에 보여요.',
                       style: TextStyle(fontSize: 14, color: AppColors.muted, height: 1.5),
                     ),
                   )
