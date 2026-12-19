@@ -1,0 +1,116 @@
+import 'dart:convert';
+import 'dart:ui';
+
+import 'package:flutter/services.dart';
+
+/// 지도 위 한 지역(시도, 시군구, 나라)의 모양.
+class RegionShape {
+  RegionShape({
+    required this.code,
+    required this.name,
+    required this.path,
+    required this.label,
+    this.room = 0,
+    this.group,
+  }) : bounds = path.getBounds();
+
+  /// 국내는 법정동코드 앞자리(시도 2자리, 시군구 5자리), 해외는 ISO alpha-3.
+  final String code;
+  final String name;
+  final Path path;
+
+  /// 지역명을 그릴 위치(가장 큰 조각 안에서 경계와 가장 먼 점).
+  final Offset label;
+
+  /// [label]에서 경계까지 거리(이름이 들어갈 여유).
+  final double room;
+
+  /// 상위 묶음(시군구의 시도 코드, 나라의 대륙).
+  final String? group;
+
+  final Rect bounds;
+}
+
+/// assets/maps/*.json 을 읽은 지도 한 장. 좌표는 긴 변 1000 단위.
+class RegionMap {
+  RegionMap({required this.size, required this.regions, this.source = ''})
+      : _byCode = {for (final r in regions) r.code: r};
+
+  final Size size;
+  final List<RegionShape> regions;
+  final Map<String, RegionShape> _byCode;
+
+  /// 경계 데이터 출처 문구.
+  final String source;
+
+  RegionShape? operator [](String code) => _byCode[code];
+
+  /// 지도 좌표 [p]의 지역. 겹치면 작은 지역을 먼저 고른다.
+  /// 안에 든 지역이 없으면 [tolerance] 안에서 가장 가까운 작은 지역
+  /// (작은 섬나라처럼 손가락으로 누르기 힘든 곳)을 고른다.
+  RegionShape? hitTest(Offset p, {double tolerance = 0}) {
+    RegionShape? best;
+    for (final r in regions) {
+      if (!r.bounds.contains(p) || !r.path.contains(p)) continue;
+      if (best == null || _area(r.bounds) < _area(best.bounds)) best = r;
+    }
+    if (best != null || tolerance <= 0) return best;
+    // 바다를 눌렀을 때: 가까운 지역 중 가장 작은 곳(섬·작은 나라)을 고른다.
+    for (final r in regions) {
+      if (_distToRect(p, r.bounds) > tolerance) continue;
+      if (best == null || _area(r.bounds) < _area(best.bounds)) best = r;
+    }
+    return best;
+  }
+
+  static double _area(Rect r) => r.width * r.height;
+
+  static double _distToRect(Offset p, Rect r) {
+    final dx = p.dx < r.left ? r.left - p.dx : (p.dx > r.right ? p.dx - r.right : 0.0);
+    final dy = p.dy < r.top ? r.top - p.dy : (p.dy > r.bottom ? p.dy - r.bottom : 0.0);
+    return Offset(dx, dy).distance;
+  }
+
+  static final _cache = <String, RegionMap>{};
+
+  /// 같은 자산은 한 번만 읽는다.
+  static Future<RegionMap> loadAsset(String asset) async {
+    final hit = _cache[asset];
+    if (hit != null) return hit;
+    final m = RegionMap.fromJson(
+        jsonDecode(await rootBundle.loadString(asset)) as Map<String, dynamic>);
+    return _cache[asset] = m;
+  }
+
+  /// 형식: {source, width, height, regions:[{code, name, group?, label:[x,y], room, rings:[[x0,y0,...]]}]}
+  factory RegionMap.fromJson(Map<String, dynamic> data) {
+    final regions = <RegionShape>[];
+    for (final r in data['regions'] as List) {
+      final path = Path()..fillType = PathFillType.evenOdd;
+      for (final ring in r['rings'] as List) {
+        final v = (ring as List).cast<num>();
+        if (v.length < 6) continue;
+        path.moveTo(v[0].toDouble(), v[1].toDouble());
+        for (var i = 2; i + 1 < v.length; i += 2) {
+          path.lineTo(v[i].toDouble(), v[i + 1].toDouble());
+        }
+        path.close();
+      }
+      final l = (r['label'] as List?)?.cast<num>();
+      final b = path.getBounds();
+      regions.add(RegionShape(
+        code: r['code'] as String,
+        name: r['name'] as String,
+        group: r['group'] as String?,
+        path: path,
+        label: l == null ? b.center : Offset(l[0].toDouble(), l[1].toDouble()),
+        room: (r['room'] as num?)?.toDouble() ?? 0,
+      ));
+    }
+    return RegionMap(
+      size: Size((data['width'] as num).toDouble(), (data['height'] as num).toDouble()),
+      regions: regions,
+      source: data['source'] as String? ?? '',
+    );
+  }
+}

@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:travel_color_map/app.dart';
+import 'package:travel_color_map/core/storage/photo_store.dart';
 import 'package:travel_color_map/core/storage/visit_store.dart';
 
 void main() {
@@ -19,9 +22,11 @@ void main() {
   });
 
   testWidgets('app opens on the Korea map tab', (tester) async {
+    PhotoStore.setInstanceForTest(
+        await PhotoStore.forTest(Directory.systemTemp.createTempSync('p')));
     final store = await VisitStore.load();
     await tester.pumpWidget(TravelColorMapApp(store: store));
-    // 지도 자산 로딩을 기다린다 (탭 동작은 korea_map_test.dart에서 확인).
+    // 지도 자산 로딩을 기다린다 (탭 동작은 map_test.dart에서 확인).
     for (var i = 0; i < 50 && find.text('0 / 16').evaluate().isEmpty; i++) {
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
       await tester.pump();

@@ -1,0 +1,160 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:travel_color_map/core/models/region.dart';
+import 'package:travel_color_map/core/storage/photo_store.dart';
+import 'package:travel_color_map/core/storage/visit_store.dart';
+import 'package:travel_color_map/features/korea_map/korea_map_screen.dart';
+import 'package:travel_color_map/features/map/coloring_map_page.dart';
+import 'package:travel_color_map/features/map/map_painter.dart';
+import 'package:travel_color_map/features/map/region_shape.dart';
+import 'package:travel_color_map/features/world_map/world_map_screen.dart';
+
+RegionMap loadMap(String asset) =>
+    RegionMap.fromJson(jsonDecode(File(asset).readAsStringSync()) as Map<String, dynamic>);
+
+/// 경계 상자 안 격자에서 지역 안쪽 점 하나.
+Offset insidePoint(RegionShape r) {
+  if (r.path.contains(r.label)) return r.label;
+  final b = r.bounds;
+  for (var i = 1; i < 40; i++) {
+    for (var j = 1; j < 40; j++) {
+      final p = Offset(b.left + b.width * i / 40, b.top + b.height * j / 40);
+      if (r.path.contains(p)) return p;
+    }
+  }
+  throw StateError('no inside point for ${r.name}');
+}
+
+Future<void> waitFor(WidgetTester tester, Finder f) async {
+  for (var i = 0; i < 100 && f.evaluate().isEmpty; i++) {
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 30)));
+    await tester.pump();
+  }
+}
+
+Future<void> tapRegion(WidgetTester tester, RegionMap map, String code) async {
+  final finder = find.byKey(const Key('coloring-map'));
+  await waitFor(tester, finder);
+  final fit = MapFit(tester.getSize(finder), map.size);
+  await tester.tapAt(tester.getTopLeft(finder) + fit.toLocal(insidePoint(map[code]!)));
+  await tester.pump();
+}
+
+void main() {
+  final sido = loadMap(KoreaMapScreen.sidoAsset);
+  final sgg = loadMap(KoreaMapScreen.sggAsset);
+  final world = loadMap(WorldMapScreen.asset);
+
+  group('지도 자산', () {
+    test('시도 16개가 2026 법정동 2자리 코드로 있다', () {
+      expect(sido.regions.map((r) => r.code).toSet(), {
+        '11', '12', '26', '27', '28', '30', '31', '36', '41', '43', '44', '47', '48', '50', '51', '52'
+      });
+    });
+
+    test('시군구는 5자리 코드이고 상위 시도가 있다', () {
+      expect(sgg.regions.length, 256);
+      for (final r in sgg.regions) {
+        expect(r.code.length, 5, reason: r.name);
+        expect(sido[r.group!], isNotNull, reason: r.name);
+        expect(r.code.substring(0, 2), r.group, reason: r.name);
+      }
+    });
+
+    test('세계 지도에 주요 나라가 한국어 이름으로 있다', () {
+      expect(world.regions.length, greaterThan(200));
+      expect(world['KOR']!.name, '대한민국');
+      expect(world['JPN']!.name, '일본');
+    });
+
+    test('모든 지역의 안쪽 점을 누르면 그 지역이 잡힌다', () {
+      for (final m in [sido, sgg]) {
+        for (final r in m.regions) {
+          expect(m.hitTest(insidePoint(r))?.code, r.code, reason: r.name);
+        }
+      }
+    });
+
+    test('작은 지역은 살짝 빗나가도 잡힌다', () {
+      final r = world['SGP']!; // 싱가포르
+      final near = r.bounds.bottomCenter + const Offset(0, 0.5);
+      expect(world.hitTest(near), isNull);
+      expect(world.hitTest(near, tolerance: 2)?.code, 'SGP');
+    });
+  });
+
+  group('화면', () {
+    late Directory tmp;
+    late PhotoStore photos;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      tmp = Directory.systemTemp.createTempSync('photos');
+      photos = await PhotoStore.forTest(tmp);
+    });
+    tearDown(() => tmp.deleteSync(recursive: true));
+
+    Future<VisitStore> pumpKorea(WidgetTester tester, {Future<File?> Function()? pick}) async {
+      final store = await VisitStore.load();
+      await tester.pumpWidget(MaterialApp(
+        home: ColoringMapPage(
+          title: '국내',
+          scope: RegionScope.korea,
+          layers: KoreaMapScreen.layers,
+          store: store,
+          photos: photos,
+          pickImage: pick,
+        ),
+      ));
+      await waitFor(tester, find.byKey(const Key('coloring-map')));
+      return store;
+    }
+
+    testWidgets('시도를 탭하면 칠해지고 저장된다', (tester) async {
+      final store = await pumpKorea(tester);
+      expect(find.text('0 / 16'), findsOneWidget);
+      await tapRegion(tester, sido, '11');
+      expect(store.isVisited('korea:11'), isTrue);
+      expect(find.text('1 / 16'), findsOneWidget);
+      expect(find.text('서울특별시'), findsWidgets); // 선택 패널
+      final reopened = await tester.runAsync(VisitStore.load);
+      expect(reopened!.isVisited('korea:11'), isTrue);
+    });
+
+    testWidgets('시·군·구로 바꾸면 시군구 단위로 칠한다', (tester) async {
+      final store = await pumpKorea(tester);
+      await tester.tap(find.text('시·군·구'));
+      await tester.pump();
+      await waitFor(tester, find.text('0 / 256'));
+      await tapRegion(tester, sgg, '11110');
+      expect(store.isVisited('korea:11110'), isTrue);
+      expect(find.text('서울특별시 종로구'), findsOneWidget);
+    });
+
+    testWidgets('사진을 넣으면 저장되고, 사진 있는 곳은 탭해도 안 지워진다', (tester) async {
+      final src = File('${tmp.path}/pick.png')
+        ..writeAsBytesSync(base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+      final store = await pumpKorea(tester, pick: () async => src);
+      await tapRegion(tester, sido, '50'); // 제주 칠하고 선택
+      await tester.tap(find.text('사진 넣기'));
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
+      await tester.pump();
+      expect(photos.hasPhoto('korea:50'), isTrue);
+      expect(find.text('사진 바꾸기'), findsOneWidget);
+
+      await tapRegion(tester, sido, '50');
+      expect(store.isVisited('korea:50'), isTrue);
+
+      await tester.tap(find.text('사진 빼기'));
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      expect(photos.hasPhoto('korea:50'), isFalse);
+      expect(store.isVisited('korea:50'), isTrue);
+    });
+  });
+}

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/storage/photo_store.dart';
 import '../../core/storage/visit_store.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -12,7 +13,7 @@ class SettingsScreen extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('기록 초기화'),
-        content: const Text('색칠한 기록을 모두 지울까요?'),
+        content: const Text('색칠한 기록과 넣은 사진을 모두 지울까요?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -25,7 +26,10 @@ class SettingsScreen extends StatelessWidget {
         ],
       ),
     );
-    if (ok == true) await store.clear();
+    if (ok == true) {
+      await store.clear();
+      await (await PhotoStore.instance()).clear();
+    }
   }
 
   @override
@@ -51,6 +55,17 @@ class SettingsScreen extends StatelessWidget {
               leading: const Icon(Icons.delete_outline),
               title: const Text('기록 초기화'),
               onTap: () => _confirmClear(context),
+            ),
+            const Divider(),
+            const ListTile(
+              leading: Icon(Icons.info_outline),
+              title: Text('지도 데이터 출처'),
+              subtitle: Text(
+                '행정구역 경계: 통계청 SGIS(공공누리 제1유형)의 행정동 경계를 '
+                'vuski/admdongkor가 가공(CC BY 4.0), 2026-10-01 기준\n'
+                '세계 국가 경계: Natural Earth (퍼블릭 도메인), 한국 시점',
+              ),
+              isThreeLine: true,
             ),
           ],
         ),
