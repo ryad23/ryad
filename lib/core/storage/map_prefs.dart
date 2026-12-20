@@ -14,6 +14,7 @@ class MapPrefs extends ChangeNotifier {
     this._exitOnce = false,
     this._guideSeen = true,
     this._showPhotos = true,
+    this._themeMode = 0,
   ]);
 
   static const _detailKey = 'detailed_regions_v1';
@@ -21,6 +22,7 @@ class MapPrefs extends ChangeNotifier {
   static const _exitOnceKey = 'exit_once_v1';
   static const _guideKey = 'guide_seen_v1';
   static const _photosKey = 'show_photos_v1';
+  static const _themeKey = 'theme_mode_v1';
 
   final SharedPreferences? _prefs;
   final Set<String> _detailed;
@@ -28,6 +30,7 @@ class MapPrefs extends ChangeNotifier {
   bool _exitOnce;
   bool _guideSeen;
   bool _showPhotos;
+  int _themeMode;
 
   static MapPrefs? _current;
 
@@ -45,6 +48,7 @@ class MapPrefs extends ChangeNotifier {
       p.getBool(_exitOnceKey) ?? false,
       p.getBool(_guideKey) ?? false,
       p.getBool(_photosKey) ?? true,
+      (p.getInt(_themeKey) ?? 0).clamp(0, 2),
     );
   }
 
@@ -99,5 +103,15 @@ class MapPrefs extends ChangeNotifier {
     _showPhotos = on;
     notifyListeners();
     await _prefs?.setBool(_photosKey, on);
+  }
+
+  /// 화면 모드: 0 휴대폰 설정 따르기, 1 밝게, 2 어둡게.
+  int get themeMode => _themeMode;
+
+  Future<void> setThemeMode(int m) async {
+    if (m == _themeMode) return;
+    _themeMode = m;
+    notifyListeners();
+    await _prefs?.setInt(_themeKey, m);
   }
 }

@@ -1,14 +1,16 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart' show Key;
+import 'package:material_ui/material_ui.dart' show Key, Scrollable, Switch;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:travel_color_map/app.dart';
+import 'package:travel_color_map/features/settings/settings_screen.dart';
 import 'package:travel_color_map/features/guide/tour.dart';
 import 'package:travel_color_map/core/storage/map_prefs.dart';
 import 'package:travel_color_map/core/storage/photo_store.dart';
 import 'package:travel_color_map/core/storage/visit_store.dart';
+import 'package:travel_color_map/core/theme/app_theme.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -76,7 +78,15 @@ void main() {
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    await tester.tap(find.byKey(const Key('exit-once')));
+    // 설정 목록이 길어 화면 밖일 수 있으니 내려서 찾은 뒤 줄의 스위치를 바로 켠다.
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('exit-once')),
+      200,
+      scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first,
+    );
+    tester
+        .widget<Switch>(find.descendant(of: find.byKey(const Key('exit-once')), matching: find.byType(Switch)))
+        .onChanged!(true);
     await tester.pump(const Duration(milliseconds: 500));
     expect(MapPrefs.current.exitOnce, isTrue);
     expect((await SharedPreferences.getInstance()).getBool('exit_once_v1'), isTrue);
@@ -119,7 +129,11 @@ void main() {
 
     await tester.tap(find.text('설정'));
     await wait(10);
-    await tester.scrollUntilVisible(find.byKey(const Key('guide-again')), 200);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('guide-again')),
+      200,
+      scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first,
+    );
     await tester.tap(find.byKey(const Key('guide-again')));
     await wait();
     expect(find.byKey(const Key('tour')), findsOneWidget);
@@ -138,5 +152,35 @@ void main() {
     expect(store.isVisited('world:JPN-1-5-39'), isTrue); // 오사카부 히라카타시
     expect(store.colorOf('world:JPN-1-5-39'), 3);
     expect(store.isVisited('world:JPN-1-1-1'), isTrue); // 그대로인 곳은 그대로
+  });
+
+  testWidgets('설정에서 어둡게를 고르면 설정 화면에 머문 채 어두운 화면이 된다', (tester) async {
+    PhotoStore.setInstanceForTest(await PhotoStore.forTest(Directory.systemTemp.createTempSync('p')));
+    SharedPreferences.setMockInitialValues({'guide_seen_v1': true});
+    MapPrefs.resetForTest();
+    await MapPrefs.load();
+    final store = await VisitStore.load();
+    await tester.pumpWidget(TravelColorMapApp(store: store));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('설정'));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(AppColors.dark, isFalse);
+    await tester.tap(find.byKey(const Key('theme-2')));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(AppColors.dark, isTrue);
+    expect(MapPrefs.current.themeMode, 2);
+    expect(find.byKey(const Key('theme-2')), findsOneWidget); // 설정 화면 그대로
+    await tester.tap(find.byKey(const Key('theme-1')));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(AppColors.dark, isFalse);
+    expect(find.byKey(const Key('theme-1')), findsOneWidget);
+    await tester.tap(find.text('국내'));
+    await tester.pump(const Duration(milliseconds: 100));
   });
 }

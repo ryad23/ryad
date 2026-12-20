@@ -54,11 +54,13 @@ class Tour extends ChangeNotifier {
   final _saved = <RegionScope, int>{};
 
   static final steps = <TourStep>[
-    const TourStep(
+    // 국내
+    TourStep(
       home: 0,
-      target: Key('layer-tabs'),
+      target: const Key('layer-tabs'),
       title: '탭으로 칠할 단위를 골라요',
       body: '시군구와 읍면동 중에서 골라요.\n탭을 바꿔도 보던 곳은 그대로예요.',
+      before: (t) async => t.pages[RegionScope.korea]?.tourShow(layer: 0),
     ),
     TourStep(
       home: 0,
@@ -83,8 +85,8 @@ class Tour extends ChangeNotifier {
     TourStep(
       home: 0,
       target: const Key('zoom-controls'),
-      title: '확대하면 안쪽이 보여요',
-      body: '읍면동 탭에서는 읍면동 단위로 칠해요.\n읍과 면은 리까지 골라 한 번에 저장해요.',
+      title: '확대하면 읍면동이 보여요',
+      body: '읍이나 면을 고르면 그 안의 리를\n목록에서 골라 한 번에 저장해요.',
       before: (t) async {
         t._demo();
         await t.pages[RegionScope.korea]?.tourShow(code: 'H1111053000');
@@ -93,32 +95,54 @@ class Tour extends ChangeNotifier {
     const TourStep(
       home: 0,
       target: Key('region-find'),
-      title: '이름으로 찾아 바로 가요',
-      body: '북경, Tokyo 같은 다른 표기와\n옛 이름으로도 찾을 수 있어요.',
+      title: '동네 이름으로 찾아 바로 가요',
+      body: '사직동, 해운대처럼 이름 일부만 써도 돼요.\n바뀌기 전 옛 이름으로도 찾아요.',
     ),
     const TourStep(
       home: 0,
       target: Key('visit-list'),
       title: '다녀온 곳을 모아 봐요',
-      body: '단계별로 나눠 볼 수 있어요.\n시도나 나라를 골라 몇 곳 다녀왔는지 봐요.',
+      body: '단계별로 나눠 볼 수 있어요.\n시도를 골라 몇 곳 다녀왔는지 봐요.',
+    ),
+    const TourStep(
+      home: 0,
+      target: Key('share-map'),
+      title: '지도를 그림으로 공유해요',
+      body: '보고 싶은 만큼 확대한 뒤 누르면\n제목과 방문 수가 함께 들어가요.',
+    ),
+    // 해외
+    TourStep(
+      home: 1,
+      target: const Key('layer-tabs'),
+      title: '해외는 나라, 지역, 세부로 나눠요',
+      body: '나라 전체나 도, 현, 시 단위로 칠해요.\n세부 탭은 확대할수록 작은 곳이 나와요.',
+      before: (t) async => t.pages[RegionScope.world]?.tourShow(layer: 2),
     ),
     TourStep(
       home: 1,
       target: const Key('selection-panel'),
-      title: '해외도 같은 방식이에요',
-      body: '나라, 지역, 세부 탭이 있어요.\n안쪽만 다녀온 곳은 빗금으로 보여요.',
+      title: '안쪽만 다녀온 곳은 빗금이에요',
+      body: '오사카시만 칠하면 오사카부는 빗금이에요.\n안쪽을 모두 다녀오면 꽉 찬 색이 돼요.',
       before: (t) async {
         t._demo(fill: {'world:JPN-1-5-28'}, partial: {'world:JPN-1-5'});
         await t.pages[RegionScope.world]?.tourShow(code: 'JPN-1-5');
       },
     ),
     TourStep(
-      home: 2,
-      target: const Key('accent-row'),
-      title: '기본 방문 색을 정해요',
-      body: '새로 칠하는 곳에 쓰는 색이에요.\n바꿀 때 기존 기록도 바꿀지 고를 수 있어요.',
+      home: 1,
+      target: const Key('region-find'),
+      title: '영어나 다른 표기로도 찾아요',
+      body: '북경, Tokyo, 사이공처럼 써도\n그 도시를 찾아 바로 보여 줘요.',
       before: (t) async => t._demo(),
     ),
+    // 설정
+    const TourStep(
+      home: 2,
+      target: Key('accent-row'),
+      title: '기본 방문 색을 정해요',
+      body: '새로 칠하는 곳에 쓰는 색이에요.\n바꿀 때 기존 기록도 바꿀지 고를 수 있어요.',
+    ),
+    const TourStep(home: 2, target: Key('theme-0'), title: '밝은 화면과 어두운 화면', body: '휴대폰 설정을 따르거나\n밝게, 어둡게로 정해 둘 수 있어요.'),
     const TourStep(
       home: 2,
       target: Key('guide-again'),
@@ -155,16 +179,18 @@ class Tour extends ChangeNotifier {
       end();
       return;
     }
+    final tabChanged = step < 0 || steps[step].home != steps[step + 1].home;
     step++;
     moving = true;
     homeTab = current.home;
     notifyListeners();
+    final before = current.before;
     try {
       // 화면 옮기기가 늦거나 실패해도 안내는 계속한다.
-      await current.before?.call(this).timeout(const Duration(seconds: 3));
+      await before?.call(this).timeout(const Duration(seconds: 3));
     } catch (_) {}
-    // 탭 바꾸기와 지도 이동이 끝날 때까지 기다렸다가 가리킨다.
-    await Future<void>.delayed(const Duration(milliseconds: 700));
+    // 지도가 날아가거나 탭이 바뀌면 끝날 때까지만 기다린다(지도 이동 0.45초). 아니면 바로 넘긴다.
+    if (before != null || tabChanged) await Future<void>.delayed(const Duration(milliseconds: 480));
     if (!active) return;
     moving = false;
     notifyListeners();
@@ -309,9 +335,12 @@ class _TourOverlayState extends State<TourOverlay> with WidgetsBindingObserver {
       final page = _find(root, (e) => e.widget.key == ValueKey('home-${_tour.current.home}'));
       el = page == null ? null : _find(page, (e) => e.widget.key == _tour.current.target);
     }
-    if (el != null && el.mounted) {
-      await Scrollable.ensureVisible(el, duration: const Duration(milliseconds: 250), alignment: 0.4);
-      await Future<void>.delayed(const Duration(milliseconds: 280));
+    // 화면 밖에 있을 때만 목록을 굴려 보이게 한다(이미 보이면 기다리지 않는다).
+    final first = _rectOf(el);
+    final view = Offset.zero & MediaQuery.sizeOf(context);
+    if (el != null && el.mounted && (first == null || !view.deflate(40).contains(first.center))) {
+      await Scrollable.ensureVisible(el, duration: const Duration(milliseconds: 200), alignment: 0.4);
+      await Future<void>.delayed(const Duration(milliseconds: 220));
     }
     if (!mounted || _tour.step != step || _tour.moving) return;
     _el = el;
@@ -458,17 +487,17 @@ class _Bubble extends StatelessWidget {
                         children: [
                           TextSpan(
                             text: '${index + 1}',
-                            style: const TextStyle(color: AppColors.tint, fontWeight: FontWeight.w800),
+                            style: TextStyle(color: AppColors.tint, fontWeight: FontWeight.w800),
                           ),
                           TextSpan(text: ' / $total'),
                         ],
                       ),
-                      style: const TextStyle(fontSize: 13.5, color: AppColors.muted, fontWeight: FontWeight.w600),
+                      style: TextStyle(fontSize: 13.5, color: AppColors.muted, fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       _keepWords(title),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 19,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.5,
@@ -479,10 +508,10 @@ class _Bubble extends StatelessWidget {
                     const SizedBox(height: 8),
                     Text(
                       _keepWords(body),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15.5,
                         height: 1.6,
-                        color: Color(0xFF3A3A3C),
+                        color: AppColors.dark ? const Color(0xFFD1D1D6) : const Color(0xFF3A3A3C),
                         letterSpacing: -0.2,
                       ),
                     ),

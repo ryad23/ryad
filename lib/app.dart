@@ -11,22 +11,67 @@ import 'features/korea_map/korea_map_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/world_map/world_map_screen.dart';
 
-class TravelColorMapApp extends StatelessWidget {
+class TravelColorMapApp extends StatefulWidget {
   const TravelColorMapApp({super.key, required this.store});
 
   final VisitStore store;
+
+  @override
+  State<TravelColorMapApp> createState() => _TravelColorMapAppState();
+}
+
+class _TravelColorMapAppState extends State<TravelColorMapApp> with WidgetsBindingObserver {
+  bool? _lastDark;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // 휴대폰을 어두운 모드로 바꾸면 따라간다(설정이 '휴대폰 설정 따르기'일 때).
+  @override
+  void didChangePlatformBrightness() => setState(() {});
 
   @override
   Widget build(BuildContext context) {
     final prefs = MapPrefs.current;
     return ListenableBuilder(
       listenable: prefs,
-      builder: (context, _) => MaterialApp(
-        title: '여행 색칠지도',
-        debugShowCheckedModeBanner: false,
-        theme: buildAppTheme(prefs.accent.color),
-        home: HomeShell(store: store),
-      ),
+      builder: (context, _) {
+        final system = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
+        final dark = switch (prefs.themeMode) {
+          1 => false,
+          2 => true,
+          _ => system,
+        };
+        if (_lastDark != null && _lastDark != dark) HomeShell.restoreIndex = HomeShell.currentIndex;
+        _lastDark = dark;
+        AppColors.dark = dark;
+        final overlay = dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark;
+        // 색은 [AppColors]에서 바로 읽으므로 모드가 바뀌면 앱 화면을 통째로 다시 만든다(보던 탭은 유지).
+        return MaterialApp(
+          key: ValueKey(dark),
+          title: '여행 색칠지도',
+          debugShowCheckedModeBanner: false,
+          theme: buildAppTheme(prefs.accent.color),
+          builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+            value: overlay.copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: AppColors.card,
+              systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+            ),
+            child: child!,
+          ),
+          home: HomeShell(store: widget.store),
+        );
+      },
     );
   }
 }
@@ -37,12 +82,18 @@ class HomeShell extends StatefulWidget {
 
   final VisitStore store;
 
+  /// 지금 보고 있는 하단 탭. 화면 모드를 바꿔 화면을 다시 만들 때 같은 탭으로 돌아온다.
+  static int currentIndex = 0;
+  static int? restoreIndex;
+
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _index = 0;
+  int _i = HomeShell.restoreIndex ?? 0;
+  int get _index => _i;
+  set _index(int v) => HomeShell.currentIndex = _i = v;
   DateTime? _lastBack;
   final _root = GlobalKey();
   final _tour = Tour.instance;
@@ -50,6 +101,8 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    HomeShell.restoreIndex = null;
+    HomeShell.currentIndex = _i;
     _tour.addListener(_onTour);
     // 처음 켜면 실제 화면 위에서 사용 안내를 한다(설정에서 다시 볼 수 있다).
     if (!MapPrefs.current.guideSeen) {
@@ -119,7 +172,7 @@ class _HomeShellState extends State<HomeShell> {
               ],
             ),
             bottomNavigationBar: DecoratedBox(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: AppColors.line)),
               ),
               child: NavigationBar(

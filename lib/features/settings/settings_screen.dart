@@ -149,11 +149,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           .length;
                       return Text(
                         n > 0 ? '새로 칠하는 곳에 쓰는 색이에요. 바꿀 때 기존 기록 ${commas(n)}건도 바꿀지 고를 수 있어요.' : '새로 칠하는 곳에 쓰는 색이에요.',
-                        style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                        style: TextStyle(fontSize: 13, color: AppColors.muted),
                       );
                     },
                   ),
                 ),
+                const _Section('화면'),
+                for (final (i, label) in const [(0, '휴대폰 설정 따르기'), (1, '밝게'), (2, '어둡게')])
+                  _Row(
+                    key: Key('theme-$i'),
+                    title: label,
+                    onTap: () => prefs.setThemeMode(i),
+                    trailing: prefs.themeMode == i
+                        ? Icon(Icons.check, color: AppColors.tint, size: 22)
+                        : const SizedBox(width: 22),
+                  ),
                 const _Section('지도'),
                 _Row(
                   key: const Key('show-photos'),
@@ -178,7 +188,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               const _Section('기록 삭제'),
                               _clearRow('korea:', '국내', '해외'),
                               _clearRow('world:', '해외', '국내'),
-                              const Padding(
+                              Padding(
                                 padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
                                 child: Text(
                                   '한 곳만 지우려면 지도에서 그곳을 고른 뒤 기록 삭제를 누르세요.',
@@ -191,7 +201,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ),
-                  trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
+                  trailing: Icon(Icons.chevron_right, color: AppColors.muted),
                 ),
                 const _Section('앱'),
                 _Row(
@@ -205,10 +215,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   key: const Key('guide-again'),
                   title: '사용 안내 다시 보기',
                   onTap: Tour.instance.start,
-                  trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
+                  trailing: Icon(Icons.chevron_right, color: AppColors.muted),
                 ),
                 const _Section('지도와 글꼴 출처'),
-                const Padding(
+                Padding(
                   padding: EdgeInsets.fromLTRB(20, 0, 20, 0),
                   child: Text(
                     '국내 경계\n통계청 SGIS 행정동 경계(공공누리 제1유형), vuski/admdongkor 가공(CC BY 4.0), 2026년 10월 1일 기준\n\n'
@@ -246,7 +256,7 @@ class _Section extends StatelessWidget {
       header: true,
       child: Text(
         text,
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.muted),
+        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.muted),
       ),
     ),
   );
@@ -269,7 +279,7 @@ class _Row extends StatelessWidget {
       child: Container(
         constraints: const BoxConstraints(minHeight: 56),
         padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppColors.card,
           border: Border(bottom: BorderSide(color: AppColors.line)),
         ),
@@ -292,7 +302,7 @@ class _Row extends StatelessWidget {
                           : AppColors.ink,
                     ),
                   ),
-                  if (subtitle != null) Text(subtitle!, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+                  if (subtitle != null) Text(subtitle!, style: TextStyle(fontSize: 13, color: AppColors.muted)),
                 ],
               ),
             ),
