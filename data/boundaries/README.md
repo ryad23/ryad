@@ -137,3 +137,16 @@ npx mapshaper HangJeongDong_ver20261001.geojson -dissolve sgg copy-fields=sggnm,
   자산을 처음부터 다시 만들면 두 스크립트를 다시 돌린다.
 - 코드가 바뀐 곳은 `data/boundaries/code_moves.json`(옛 → 새)과 `assets/maps/code_moves.json`. 앱이 켜질 때 저장된 기록, 색, 사진을 새 코드로 옮긴다.
 - 남은 것: 대만 롄장현(마쭈), 인도네시아 파푸아 분할, 베트남 2025년 개편, 오사카시 24개 구, 타이베이시 12개 구.
+
+## v0.19: 2022~2025년 바뀐 행정구역 (2026-12-20 확인)
+- 원자료 새 판 확인: 국내 vuski/admdongkor는 ver20261001이 최신(이미 반영). Natural Earth는 v5.1.2 이후 새 판 없음.
+  geoBoundaries VNM, IDN, NOR, PHL, KAZ, ETH도 2023년 빌드 그대로라 바뀐 구역이 없다.
+- `tool/update_2025.py <geoBoundaries-VNM-ADM1_simplified.geojson>`(move_regions.py 다음에 한 번):
+  베트남 34개 성급 단위(2025-07-01, 결의 202/2025/QH15, 옛 현은 세부로 남김, 지방 묶음 없앰),
+  인도네시아 파푸아 분할(2022, 남파푸아, 중앙파푸아, 파푸아 고원, 서남파푸아),
+  노르웨이 주(2024, 인란데트, 아그데르, 베스틀란, 트뢰넬라그 합침), 필리핀 마긴다나오 분할(2022, 북/남마긴다나오).
+  그 뒤 같은 새 성 안에 이름이 겹친 현(짜우타인 5곳)은 '짜우타인 (롱안)'처럼 옛 성 이름을 붙였고,
+  새 성의 name_orig에 합쳐진 옛 성 이름(한국어, 베트남어)을 넣어 옛 이름으로도 찾게 했다.
+- 찾기 별칭은 `build_search_index.py`의 CODE_ALIASES(북경, 東京, Taipei 등)에 더한다.
+- 아직 못 한 것: 카자흐스탄 2022년 새 주 3곳, 에티오피아 새 주(공개 경계 자료가 옛 구역이거나 ODbL), 대만 롄장현(모양 자료 없음),
+  베트남 2025년 새 사(社) 단위(공개 자료 없음).

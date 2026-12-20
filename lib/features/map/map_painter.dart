@@ -160,7 +160,10 @@ class MapPainter extends CustomPainter {
     canvas.restore();
   }
 
+  double _k = 1;
+
   void _paintOnce(Canvas canvas, double k) {
+    _k = k;
     final fill = Paint()..isAntiAlias = true;
     final edge = Paint()
       ..style = PaintingStyle.stroke
@@ -239,8 +242,31 @@ class MapPainter extends CustomPainter {
       _drawPhoto(canvas, r, f.photo!);
       return;
     }
-    fill.color = f.color != null && f.amount >= 1 ? f.color! : colors.fill(f.amount);
+    if (f.amount >= 1) {
+      fill.color = f.color ?? colors.accent;
+      canvas.drawPath(r.path, fill);
+      return;
+    }
+    // 안쪽만 다녀온 곳: 옅은 바탕에 빗금. 직접 칠한 곳(꽉 찬 색)과 한눈에 구별된다.
+    final c = f.color ?? colors.accent;
+    fill.color = Color.lerp(colors.land, c, 0.16)!;
     canvas.drawPath(r.path, fill);
+    final area = _visible == null ? r.bounds : r.bounds.intersect(_visible!);
+    if (area.isEmpty) return;
+    final gap = 7 / _k;
+    if ((area.width + area.height) / gap > 4000) return;
+    final line = Paint()
+      ..color = c.withValues(alpha: 0.7)
+      ..strokeWidth = 1.3 / _k
+      ..isAntiAlias = true;
+    canvas.save();
+    canvas.clipPath(r.path);
+    final start = ((area.left - area.bottom) / gap).floor() * gap;
+    for (var x = start; x < area.right - area.top; x += gap) {
+      // 45도 선: y - top = (x0 + (y)) 꼴로, 왼쪽 아래에서 오른쪽 위로
+      canvas.drawLine(Offset(x + area.bottom, area.bottom), Offset(x + area.top, area.top), line);
+    }
+    canvas.restore();
   }
 
   void _drawPhoto(Canvas canvas, RegionShape r, ui.Image img) {

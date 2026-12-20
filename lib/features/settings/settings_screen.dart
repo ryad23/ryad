@@ -55,6 +55,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await _photos?.clearPrefix(prefix);
   }
 
+  /// 기본 색을 바꿀 때: 색을 따로 고르지 않은 기록이 있으면 함께 바꿀지 묻는다.
+  Future<void> _pickAccent(int i) async {
+    final prefs = MapPrefs.current;
+    if (i == prefs.accentIndex) return;
+    final store = widget.store;
+    final keys = store.visitedKeys.where((k) => store.colorOf(k) == null).toList();
+    if (keys.isEmpty) {
+      await prefs.setAccent(i);
+      return;
+    }
+    final old = AppColors.accents[prefs.accentIndex].name;
+    final next = AppColors.accents[i].name;
+    final all = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('기본 방문 색을 ${withRo(next)} 바꿀까요?'),
+        content: Text('지금 $old색으로 칠한 기록 ${commas(keys.length)}건을 어떻게 할까요?', style: const TextStyle(height: 1.5)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('취소')),
+          TextButton(
+            key: const Key('accent-new-only'),
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('새 기록에만'),
+          ),
+          TextButton(
+            key: const Key('accent-all'),
+            onPressed: () => Navigator.pop(c, true),
+            child: Text('${commas(keys.length)}건도 바꾸기'),
+          ),
+        ],
+      ),
+    );
+    if (all == null) return;
+    if (!all) await store.setColors(keys, prefs.accentIndex); // 지금 색으로 굳혀 둔다
+    await prefs.setAccent(i);
+  }
+
   Widget _clearRow(String prefix, String label, String other) {
     final records = widget.store.countWithPrefix(prefix);
     final photos = _photos?.countWithPrefix(prefix) ?? 0;
@@ -85,7 +122,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
                   child: Text('설정', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.6)),
                 ),
-                const _Section('기록 색상'),
+                const _Section('기본 방문 색'),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
                   child: Row(
@@ -95,7 +132,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           child: _Swatch(
                             option: AppColors.accents[i],
                             selected: prefs.accentIndex == i,
-                            onTap: () => prefs.setAccent(i),
+                            onTap: () => _pickAccent(i),
                           ),
                         ),
                     ],
@@ -110,15 +147,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           .where((k) => store.colorOf(k) == null && !(_photos?.hasPhoto(k) ?? false))
                           .length;
                       return Text(
-                        n > 0 ? '색을 따로 고르지 않은 기록 ${commas(n)}건의 색이 함께 바뀌어요.' : '새로 칠하는 곳에 쓰는 색이에요.',
+                        n > 0 ? '새로 칠하는 곳에 쓰는 색이에요. 바꿀 때 기존 기록 ${commas(n)}건도 바꿀지 고를 수 있어요.' : '새로 칠하는 곳에 쓰는 색이에요.',
                         style: const TextStyle(fontSize: 13, color: AppColors.muted),
                       );
                     },
                   ),
                 ),
-                const _Section('기록'),
-                _clearRow('korea:', '국내', '해외'),
-                _clearRow('world:', '해외', '국내'),
+                const _Section('지도'),
+                _Row(
+                  key: const Key('show-photos'),
+                  title: '지도에 사진 표시',
+                  subtitle: prefs.showPhotos ? '사진을 넣은 곳은 사진으로 보여요.' : '사진을 넣은 곳도 색으로 보여요. 사진은 그대로 남아요.',
+                  onTap: () => prefs.setShowPhotos(!prefs.showPhotos),
+                  trailing: Switch(value: prefs.showPhotos, onChanged: prefs.setShowPhotos),
+                ),
+                _Row(
+                  key: const Key('records'),
+                  title: '기록 관리',
+                  subtitle:
+                      '국내 ${commas(store.countWithPrefix('korea:'))}건, 해외 ${commas(store.countWithPrefix('world:'))}건',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (c) => Scaffold(
+                        appBar: AppBar(title: const Text('기록 관리')),
+                        body: ListenableBuilder(
+                          listenable: Listenable.merge([store, ?_photos]),
+                          builder: (context, _) => ListView(
+                            children: [
+                              const _Section('기록 삭제'),
+                              _clearRow('korea:', '국내', '해외'),
+                              _clearRow('world:', '해외', '국내'),
+                              const Padding(
+                                padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
+                                child: Text(
+                                  '한 곳만 지우려면 지도에서 그곳을 고른 뒤 기록 삭제를 누르세요.',
+                                  style: TextStyle(fontSize: 13, color: AppColors.muted, height: 1.5),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
+                ),
                 const _Section('앱'),
                 _Row(
                   key: const Key('exit-once'),
@@ -130,7 +203,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _Row(
                   key: const Key('guide-again'),
                   title: '사용 안내 다시 보기',
-                  subtitle: '처음 켰을 때 본 안내를 한 장씩 넘겨 봐요.',
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       fullscreenDialog: true,
@@ -151,6 +223,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     '중국, 베트남, 태국, 필리핀, 캄보디아, 라오스, 몽골의 시군, 독일의 군\n'
                     'geoBoundaries를 거쳐 중국 국가측량지리정보국(PDDL), OCHA ROAP와 각 나라 정부(CC BY 3.0 IGO), '
                     'Open Development Cambodia(CC BY 4.0), 독일 연방지도측지청 BKG(Datenlizenz Deutschland 2.0)\n\n'
+                    '바뀐 행정구역\n베트남 2025년 34개 성급 단위(옛 현은 세부로 남김), 인도네시아 파푸아 분할(2022), '
+                    '노르웨이 주(2024), 필리핀 마긴다나오 분할(2022)을 반영\n\n'
                     '일본 시정촌\n「国土数値情報（行政区域データ）」（国土交通省）를 가공해 만듦(smartnews-smri/japan-topography 간소화본), 읽기는 code4fukui/localgovjp\n\n'
                     '글꼴\nPretendard(SIL OFL 1.1)',
                     style: TextStyle(fontSize: 13, color: AppColors.muted, height: 1.6),

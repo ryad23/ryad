@@ -59,6 +59,15 @@ class VisitStore extends ChangeNotifier {
     await _save();
   }
 
+  /// 여러 기록의 색을 한 번에 정한다(기본 색을 바꾸기 전에 지금 색으로 굳혀 둘 때).
+  Future<void> setColors(Iterable<String> keys, int color) async {
+    for (final k in keys) {
+      if (_visited.contains(k)) _colors[k] = color;
+    }
+    notifyListeners();
+    await _save();
+  }
+
   Set<String> get visitedKeys => Set.unmodifiable(_visited);
 
   bool isVisited(String key) => _visited.contains(key);

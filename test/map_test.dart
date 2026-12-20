@@ -11,6 +11,8 @@ import 'package:travel_color_map/core/nav/back_guard.dart';
 import 'package:travel_color_map/core/storage/map_prefs.dart';
 import 'package:travel_color_map/core/storage/photo_store.dart';
 import 'package:travel_color_map/core/storage/visit_store.dart';
+import 'package:travel_color_map/core/text/korean.dart';
+import 'package:travel_color_map/core/theme/app_theme.dart';
 import 'package:travel_color_map/features/korea_map/korea_map_screen.dart';
 import 'package:travel_color_map/features/map/coloring_map_page.dart';
 import 'package:travel_color_map/features/map/map_painter.dart';
@@ -249,9 +251,22 @@ void main() {
       await tester.tap(find.text('칠하기'));
       await tester.pump();
       expect(store.isVisited('korea:11110'), isTrue);
-      expect(find.text('방문 시군구 1곳   전체 256곳', findRichText: true), findsOneWidget);
+      expect(find.text('전국 시군구 256곳 중 1곳 방문', findRichText: true), findsOneWidget);
       final reopened = await tester.runAsync(VisitStore.load);
       expect(reopened!.isVisited('korea:11110'), isTrue);
+    });
+
+    testWidgets('안 칠한 곳에서 색 점은 고르기만 하고, 칠하기 버튼이 그 색으로 칠한다', (tester) async {
+      final store = await pumpKorea(tester);
+      await tapRegion(tester, sgg, '11110');
+      final other = AppColors.accents[1];
+      await tester.tap(find.bySemanticsLabel('${withRo(other.name)} 칠하기'));
+      await tester.pump();
+      expect(store.isVisited('korea:11110'), isFalse);
+      await tester.tap(find.text('${withRo(other.name)} 칠하기').last);
+      await tester.pump();
+      expect(store.isVisited('korea:11110'), isTrue);
+      expect(store.colorOf('korea:11110'), 1);
     });
 
     testWidgets('아래 창은 뒤로가기나 끌어내리기로 닫힌다', (tester) async {
@@ -320,7 +335,7 @@ void main() {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
-      await tester.tap(find.textContaining('강남구  ', findRichText: true).first);
+      await tester.tap(find.widgetWithText(InkWell, '강남구').first);
       for (var i = 0; i < 30; i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
@@ -340,7 +355,7 @@ void main() {
       await tester.pump();
       expect(store.isVisited('korea:H1111053000'), isTrue);
       expect(find.textContaining('사직동', findRichText: true), findsWidgets);
-      expect(find.textContaining('방문 읍면동 1곳', findRichText: true), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^전국 읍면동 [0-9,]+곳 중 1곳 방문'), findRichText: true), findsOneWidget);
 
       // 목록도 지도와 같은 기준: 안에 읍면동 기록이 있는 시군구는 다녀온 시군구로 센다
       await tester.tap(find.byKey(const Key('visit-list')));
@@ -368,8 +383,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('읍내리'));
       await tester.pump();
-      expect(store.isVisited('korea:L4182025021'), isTrue);
       expect(find.text('14곳 중 1곳 선택'), findsOneWidget);
+      expect(store.isVisited('korea:L4182025021'), isFalse); // 저장을 눌러야 남는다
+      await tester.tap(find.byKey(const Key('ri-save')));
+      await tester.pumpAndSettle();
+      expect(store.isVisited('korea:L4182025021'), isTrue);
+      expect(find.text('리 선택 변경'), findsOneWidget);
+      expect(find.textContaining('리 14곳 중 1곳 방문'), findsOneWidget);
     });
 
     testWidgets('해외는 나라, 지역, 세부 탭으로 나눠 칠한다', (tester) async {
@@ -488,9 +508,9 @@ void main() {
       expect(store.isVisited('korea:11110'), isTrue);
       await tapRegion(tester, sgg, '11110');
 
-      await tester.tap(find.text('사진만 빼기'));
+      await tester.tap(find.text('지도에서 사진 빼기'));
       await tester.pumpAndSettle();
-      expect(find.text('지도에서 사진을 뺄까요?'), findsOneWidget);
+      expect(find.text('종로구 사진을 지도에서 뺄까요?'), findsOneWidget);
       await tester.tap(find.byKey(const Key('confirm-action')));
       await tester.pumpAndSettle();
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));

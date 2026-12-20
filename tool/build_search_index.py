@@ -21,6 +21,16 @@ ALIASES = {'TWN': '대만 타이완 중화민국', 'CHN': '중국 중화인민�
            'MKD': '북마케도니아 마케도니아', 'CIV': '코트디부아르 아이보리코스트'}
 
 # 원래 이름(영문)만 있는 2단계 지역 중 잘 알려진 곳은 한국어로도 찾게 한다. (위 단계 경로, 이름) → 별칭
+# 코드별 찾기 별칭(옛 이름, 한자, 영문, 흔한 다른 표기)
+CODE_ALIASES = {
+    'CHN-8': '북경 北京 北京市 Beijing Peking', 'CHN-8-1': '북경 北京 Beijing Peking',
+    'JPN-1-5': '대판 大阪 大阪府 Osaka', 'JPN-1-5-28': '大阪 大阪市 Osaka',
+    'JPN-2-4': '동경 東京 東京都 Tokyo', 'TWN-17': '타이페이 台北 臺北 Taipei',
+    'THA-6-6': '끄룽텝 Bangkok', 'JPN-1-1': '경도 京都 京都府 Kyoto', 'JPN-1-1-6': '京都 京都市 Kyoto', 'CHN-12': '상해 上海 Shanghai',
+    'HKG': '香港 Hong Kong', 'MAC': '澳門 Macau Macao', 'SGP': 'Singapore 싱가폴',
+    'VNM-41': '사이공 Saigon', 'VNM-15': 'Hanoi', 'VNM-35': '호이안 Hoi An', 'VNM-38': '나트랑 냐짱 Nha Trang',
+}
+
 ALIASES3 = {
     ('미국 캘리포니아', 'Los Angeles'): '로스앤젤레스 LA 엘에이 할리우드',
     ('미국 캘리포니아', 'San Francisco'): '샌프란시스코',
@@ -114,6 +124,10 @@ def main():
             en = orig.get(r['code'], '')
             alias = (alias + ' ' + en + ' ' + ALIASES3.get((up.strip(), en or r['name']), '')).strip()
             wout.append([r['code'], r['name'], up.strip(), alias])
+    for r in wout:
+        extra = CODE_ALIASES.get(r[0])
+        if extra:
+            r[3] = (r[3] + ' ' + extra).strip()
     json.dump(wout, open(os.path.join(root, 'search_world.json'), 'w', encoding='utf-8'),
               ensure_ascii=False, separators=(',', ':'))
     print(len(out), len(wout))

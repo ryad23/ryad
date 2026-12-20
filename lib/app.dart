@@ -81,6 +81,7 @@ class _HomeShellState extends State<HomeShell> {
         if (!didPop) _onBack();
       },
       child: Scaffold(
+        resizeToAvoidBottomInset: false,
         body: IndexedStack(index: _index, children: pages),
         bottomNavigationBar: DecoratedBox(
           decoration: const BoxDecoration(

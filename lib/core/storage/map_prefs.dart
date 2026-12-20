@@ -7,18 +7,27 @@ import '../theme/app_theme.dart';
 
 /// 지도 설정: 어느 시군구를 읍면동까지 나눠 칠할지, 색칠 색.
 class MapPrefs extends ChangeNotifier {
-  MapPrefs._(this._prefs, this._detailed, this._accent, [this._exitOnce = false, this._guideSeen = true]);
+  MapPrefs._(
+    this._prefs,
+    this._detailed,
+    this._accent, [
+    this._exitOnce = false,
+    this._guideSeen = true,
+    this._showPhotos = true,
+  ]);
 
   static const _detailKey = 'detailed_regions_v1';
   static const _accentKey = 'accent_v1';
   static const _exitOnceKey = 'exit_once_v1';
   static const _guideKey = 'guide_seen_v1';
+  static const _photosKey = 'show_photos_v1';
 
   final SharedPreferences? _prefs;
   final Set<String> _detailed;
   int _accent;
   bool _exitOnce;
   bool _guideSeen;
+  bool _showPhotos;
 
   static MapPrefs? _current;
 
@@ -35,6 +44,7 @@ class MapPrefs extends ChangeNotifier {
       (p.getInt(_accentKey) ?? 0).clamp(0, AppColors.accents.length - 1),
       p.getBool(_exitOnceKey) ?? false,
       p.getBool(_guideKey) ?? false,
+      p.getBool(_photosKey) ?? true,
     );
   }
 
@@ -79,5 +89,15 @@ class MapPrefs extends ChangeNotifier {
     _guideSeen = on;
     notifyListeners();
     await _prefs?.setBool(_guideKey, on);
+  }
+
+  /// 지도에 사진을 보여 줄지(끄면 사진을 넣은 곳도 색으로 보인다. 사진은 그대로 남는다).
+  bool get showPhotos => _showPhotos;
+
+  Future<void> setShowPhotos(bool on) async {
+    if (on == _showPhotos) return;
+    _showPhotos = on;
+    notifyListeners();
+    await _prefs?.setBool(_photosKey, on);
   }
 }
