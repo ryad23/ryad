@@ -113,3 +113,17 @@ npx mapshaper HangJeongDong_ver20261001.geojson -dissolve sgg copy-fields=sggnm,
 - 미국, 호주, 캐나다, 뉴질랜드, 인도네시아, 말레이시아, 독일과 몇 나라 2단계의 영문 이름은 `tool/build_name_ko.py`로 한국어로 바꿨다
   (`name_ko_manual.json` 손 번역 → CMU 발음 사전/철자 규칙 자동 → `name_ko.json`, 원래 이름은 `name_orig.json`에 남겨 찾기 별칭).
   지도 자산을 다시 만들면 `build_name_ko.py apply`와 `build_search_index.py`를 다시 돌린다.
+
+## v0.15: 단계별 탭, 아시아 나라와 독일 한 단계 더
+- 국내 탭은 시군구 / 읍면동 / 리, 해외 탭은 나라 / 지역 / 세부(기본 지역). 지역 탭에서 잘게 보일 곳은 `assets/maps/adm1/grouped.json`
+  (안쪽 파일이 Natural Earth인 1단계 코드, 자산을 바꾸면 다시 만든다).
+- geoBoundaries gbOpen: 중국 ADM2(현급, PDDL), 베트남 ADM2, 태국 ADM2, 라오스 ADM2, 몽골 ADM2(OCHA, CC BY 3.0 IGO),
+  필리핀 ADM3(시정, CC BY 3.0 IGO), 캄보디아 ADM2(CC BY 4.0), 독일 ADM3(군, BKG Datenlizenz DE 2.0).
+  공유 조건이 붙은 중국 ADM3, 캐나다 ADM3, 인도(ODbL)는 넣지 않는다.
+  `npx mapshaper X.geojson -simplify 6~20% keep-shapes -o s_X.geojson precision=0.0001` 뒤
+  `build_adm2_assets.py parents15.geojson world_from_adm1.geojson assets/maps/adm1 "CHN=s_CHN.geojson:출처" ...`.
+  부모는 members.geojson의 해당 나라 지역(묶인 나라는 `<묶음>|<a1>` 키), 독일은 행정관구가 있는 주는 행정관구
+  (`_fit(주, 행정관구)`로 다시 맞춘 것), 없는 주는 주. 같은 부모 안 같은 이름의 작은 조각(20% 미만)은 큰 쪽에 합친다.
+- 이름: 병음, 태국어, 캄보디아어, 라오어, 몽골어는 `tool/translit_asia.py`, 베트남어, 독일어, 필리핀(스페인어식)은 hangulize
+  (`HANGULIZE_BIN`: 줄마다 `언어<TAB>낱말`을 받아 `hangulize.Hangulize`로 답하는 작은 Go 프로그램).
+

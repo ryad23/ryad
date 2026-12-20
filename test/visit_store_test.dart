@@ -25,8 +25,7 @@ void main() {
   });
 
   testWidgets('app opens on the Korea map tab', (tester) async {
-    PhotoStore.setInstanceForTest(
-        await PhotoStore.forTest(Directory.systemTemp.createTempSync('p')));
+    PhotoStore.setInstanceForTest(await PhotoStore.forTest(Directory.systemTemp.createTempSync('p')));
     final store = await VisitStore.load();
     await tester.pumpWidget(TravelColorMapApp(store: store));
     // 지도 자산 로딩을 기다린다 (탭 동작은 map_test.dart에서 확인).
@@ -50,7 +49,10 @@ void main() {
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
     final store = await VisitStore.load();
     await tester.pumpWidget(TravelColorMapApp(store: store));
-    await tester.pump();
+    for (var i = 0; i < 50 && find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true).evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
 
     await tester.binding.handlePopRoute();
     await tester.pump();
@@ -68,9 +70,12 @@ void main() {
     expect(pops, 1);
 
     await tester.tap(find.text('설정'));
-    await tester.pumpAndSettle();
+    // 설정 화면으로 바뀌는 사이 다른 탭 지도가 자산을 읽으므로 pumpAndSettle 대신 시간을 정해 넘긴다
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     await tester.tap(find.byKey(const Key('exit-once')));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(MapPrefs.current.exitOnce, isTrue);
     expect((await SharedPreferences.getInstance()).getBool('exit_once_v1'), isTrue);
     await tester.binding.handlePopRoute();

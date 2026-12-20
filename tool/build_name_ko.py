@@ -3,6 +3,9 @@
 1) 사전 만들기(발음 도구가 필요): python3 tool/build_name_ko.py build
    - data/boundaries/name_ko_manual.json(손으로 정한 이름)을 먼저 쓰고, 나머지는 tool/translit_ko.py로 옮긴다.
    - 영어는 CMU 발음 사전(pip install cmudict, 없는 말은 g2p_en), 인도네시아어, 말레이어, 호주 원주민어는 철자 규칙.
+   - 중국어(병음), 태국어, 캄보디아어, 라오어, 몽골어는 tool/translit_asia.py.
+   - 베트남어, 독일어, 필리핀(스페인어식 철자)은 hangulize(github.com/hangulize/hangulize, 외래어 표기법 규칙)를 쓴다.
+     줄마다 '언어<TAB>낱말'을 읽어 한 줄씩 답하는 작은 프로그램을 HANGULIZE_BIN에 둔다(README 참고).
    - 결과: data/boundaries/name_ko.json ({나라 코드: {원래 이름: 한국어}})
 2) 자산에 넣기: python3 tool/build_name_ko.py apply
    - assets/maps/adm1/*.json, assets/maps/world_regions.json의 이름을 바꾼다(코드는 그대로라 기록은 유지).
@@ -67,6 +70,84 @@ def _base(a3, n):
     return n
 
 
+DEU_WHOLE = {'Region Hannover': '하노버 광역', 'Städteregion Aachen': '아헨 광역',
+             'Regionalverband Saarbrücken': '자르브뤼켄 광역', 'Rhein-Kreis Neuss': '라인노이스군'}
+
+
+def _hangulize(pairs):
+    """[(언어, 낱말)] → [한글]. 같은 것은 한 번만 묻는다."""
+    import subprocess
+    uniq = sorted(set(pairs))
+    if not uniq:
+        return {}
+    out = subprocess.run([os.environ.get('HANGULIZE_BIN', 'hangulize-lines')], input='\n'.join(f'{a}\t{b}' for a, b in uniq),
+                         capture_output=True, text=True, check=True).stdout.splitlines()
+    return dict(zip(uniq, out))
+
+
+def _vie_prep(n):
+    n = re.sub(r' District$', '', n)
+    words = []
+    for w in n.split():
+        if w[0] == 'D':
+            w = 'Đ' + w[1:]  # 지명에는 Đ가 훨씬 많다(동, 다낭, 득)
+        w = re.sub('uyen', 'uyên', w)
+        w = re.sub('(?<=[iyIY])e', 'ê', w)
+        w = re.sub('uon(?!g)', 'uôn', w)
+        w = re.sub('uo', 'ươ', w)
+        words.append(w)
+    return ' '.join(words)
+
+
+def _vie(n, hz):
+    m = re.fullmatch(r'Quan (\d+)', n)
+    if m:
+        return m.group(1) + '군'
+    suffix = ''
+    if n.startswith('Thi xa '):
+        n, suffix = n[7:], '시'
+    return hz[('vie', _vie_prep(n))].replace(' ', '').replace('-', '') + suffix
+
+
+def _phl_split(n):
+    n = re.sub(r'\s*\(.*?\)', '', n).strip()
+    suffix = ''
+    m = re.match(r'^(?:Island Garden )?City of (.+)$', n) or re.match(r'^(.+) City$', n)
+    if m:
+        n, suffix = m.group(1), '시'
+    w = re.sub(r'(?i)g(?=[ei])', 'gu', n)  # 필리핀 말의 g는 늘 [g]
+    w = re.sub(r"['’.]", '', w)
+    w = re.sub(r'\b[A-Z]\b', '', w)  # 가운데 이름 머리글자
+    return re.sub(r'\s+', ' ', w).strip(), suffix
+
+
+def _phl(n, hz):
+    w, suffix = _phl_split(n)
+    out = []
+    for word, ko in zip(w.split(' '), hz[('spa', w)].split(' ')):
+        if word.lower().endswith('ng') and ko.endswith('그'):
+            ko = ko[:-1]  # 필리핀 말의 끝 ng는 받침 ㅇ(바탕가스, 랑)
+        out.append(ko)
+    return ''.join(out).replace('-', '') + suffix
+
+
+def _deu_split(n):
+    if n in DEU_WHOLE:
+        return None, DEU_WHOLE[n]
+    n = re.sub(r'\s*\(.*?\)', '', n).strip()
+    suffix = '군'
+    m = re.match(r'^(.+), (Kreisfreie Stadt|Stadtkreis|Stadt)$', n)
+    if m:
+        n, suffix = m.group(1), '시'
+    else:
+        n = re.sub(r', (Landkreis|Kreis)$', '', n)
+        n = re.sub(r'^Landkreis ', '', n)
+        n = re.sub(r'-?[Kk]reis$', '', n)
+    n = n.replace('Rh', 'R').replace('St. ', 'Sankt ').replace(' a.d. ', ' an der ').replace(' i.d. ', ' in der ')
+    n = n.replace(' i. ', ' im ').replace(' a. ', ' am ')
+    return n, suffix
+
+
 def build():
     sys.path.insert(0, os.path.dirname(__file__))
     import cmudict
@@ -119,8 +200,24 @@ def build():
             body = ''.join(ID_WORD.get(w, spell_to_hangul(w)) for w in re.split(r'[\s\-]+', n) if w)
         return prefix + body + suffix
 
+    import translit_asia as ta
+    allnames = _names()
+    pairs = []
+    for n in allnames.get('VNM', ()):
+        if not HAN.search(n):
+            pairs.append(('vie', _vie_prep(re.sub(r'^Thi xa ', '', n))))
+    for n in allnames.get('PHL', ()):
+        pairs.append(('spa', _phl_split(n)[0]))
+    for n in allnames.get('DEU', ()):
+        w = _deu_split(n)[0]
+        if w:
+            pairs.append(('deu', w))
+    hz = _hangulize(pairs)
+    asia = {'CHN': ta.chinese_place, 'THA': ta.thai_place, 'KHM': ta.khmer_place, 'LAO': ta.lao_place,
+            'MNG': ta.mongol_place}
+
     out = {}
-    for a3, names in sorted(_names().items()):
+    for a3, names in sorted(allnames.items()):
         m = manual.get(a3, {})
         d = {}
         for n in sorted(names):
@@ -133,6 +230,15 @@ def build():
                 d[n] = indo(b, a3)
             elif a3 in ('USA', 'AUS', 'CAN', 'NZL'):
                 d[n] = english(b, aus=a3 == 'AUS')
+            elif a3 in asia and asia[a3](b):
+                d[n] = asia[a3](b)
+            elif a3 == 'VNM':
+                d[n] = _vie(b, hz)
+            elif a3 == 'PHL':
+                d[n] = _phl(b, hz)
+            elif a3 == 'DEU':
+                w, suf = _deu_split(b)
+                d[n] = (hz[('deu', w)].replace(' ', '').replace('-', '') if w else '') + suf
             else:
                 print('번역 없음', a3, n)
         out[a3] = d

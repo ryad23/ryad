@@ -94,7 +94,23 @@ def main():
                 key += f'|{seen[key]}'
             kids[i].append((name, key, g))
         by = collections.defaultdict(list)
+        for i in list(kids):
+            # 같은 이름의 작은 조각(섬, 떨어진 땅)은 큰 쪽에 합친다. 크기가 비슷하면 다른 곳(중국의 웨이현 셋 등)
+            items = kids[i]
+            byname = collections.defaultdict(list)
+            for it in items:
+                byname[it[0]].append(it)
+            merged = []
+            for name, its in byname.items():
+                its.sort(key=lambda t: t[2].area, reverse=True)
+                big = its[0][2].area
+                main = [its[0][2]] + [g for _, _, g in its[1:] if g.area < big * 0.2]
+                merged.append((name, its[0][1], unary_union(main) if len(main) > 1 else main[0]))
+                merged += [t for t in its[1:] if t[2].area >= big * 0.2]
+            kids[i] = merged
         for i, items in kids.items():
+            if len(items) < 2:
+                continue  # 안쪽이 하나뿐이면(베를린 등) 나눌 것이 없다
             parent, P = ps[i]
             fitted = _fit(P, [g for _, _, g in items])
             for (name, key, _), g in zip(items, fitted):

@@ -117,6 +117,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     '세계 경계\nNatural Earth(퍼블릭 도메인)\n\n'
                     '미국, 캐나다, 호주, 뉴질랜드, 인도네시아, 말레이시아, 독일의 세부 지역\n'
                     'geoBoundaries(CC BY 4.0)와 각 나라 통계청 자료(각 나라 공개 라이선스)\n\n'
+                    '중국, 베트남, 태국, 필리핀, 캄보디아, 라오스, 몽골의 시군, 독일의 군\n'
+                    'geoBoundaries를 거쳐 중국 국가측량지리정보국(PDDL), OCHA ROAP와 각 나라 정부(CC BY 3.0 IGO), '
+                    'Open Development Cambodia(CC BY 4.0), 독일 연방지도측지청 BKG(Datenlizenz Deutschland 2.0)\n\n'
                     '일본 시정촌\n「国土数値情報（行政区域データ）」（国土交通省）를 가공해 만듦(smartnews-smri/japan-topography 간소화본), 읽기는 code4fukui/localgovjp\n\n'
                     '글꼴\nPretendard(SIL OFL 1.1)',
                     style: TextStyle(fontSize: 13, color: AppColors.muted, height: 1.6),
