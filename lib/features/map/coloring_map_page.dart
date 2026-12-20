@@ -792,6 +792,23 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     _transform.value = _viewAt(fit.toLocal(c), z);
   }
 
+  void _onResize(Size old) {
+    if (!mounted || _viewSize == null || _map == null) return;
+    final sel = _selected;
+    if (sel != null) {
+      _zoomToBounds(sel.bounds);
+      return;
+    }
+    final m = _transform.value;
+    final z = m.getMaxScaleOnAxis();
+    final oldFit = MapFit(old, _map!.size), fit = MapFit(_viewSize!, _map!.size);
+    // 옛 화면 가운데가 가리키던 지도 위치를 새 화면 가운데에 둔다(배율은 화면 폭 비율만큼).
+    final local = (Offset(old.width / 2, old.height / 2) - Offset(m.storage[12], m.storage[13])) / z;
+    final mapPt = oldFit.toMap(local);
+    final nz = (z * oldFit.scale / fit.scale).clamp(1.0, _l.maxZoom);
+    _transform.value = _viewAt(fit.toLocal(mapPt), nz);
+  }
+
   /// 한 지역이 화면 위쪽에 크게 보이도록 이동한다(아래 판에 가리지 않게).
   void _zoomToBounds(Rect b) {
     final size = _viewSize, map = _map;
@@ -1234,8 +1251,13 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                                     builder: (context, c) {
                                       final size = c.biggest;
                                       if (_viewSize != size) {
+                                        final old = _viewSize;
                                         _viewSize = size;
                                         _view.rect = null; // 크기가 바뀌면 처음부터 다시 잰다
+                                        if (old != null && _placed) {
+                                          // 폴드를 펴거나 접어 화면 크기가 바뀌면 보던 곳(고른 곳)을 가운데에 다시 둔다.
+                                          WidgetsBinding.instance.addPostFrameCallback((_) => _onResize(old));
+                                        }
                                       }
                                       if (_view.rect == null) {
                                         WidgetsBinding.instance.addPostFrameCallback((_) => _updateView());
