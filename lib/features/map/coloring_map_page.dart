@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -85,7 +86,7 @@ class ColoringMapPage extends StatefulWidget {
 
 typedef _Touched = ({Set<String> sido, Set<String> sgg, Map<String, int> riPerEmd});
 
-class _ColoringMapPageState extends State<ColoringMapPage> {
+class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProviderStateMixin {
   final _transform = TransformationController();
   final _viewerKey = GlobalKey();
   final _zoom = ValueNotifier<double>(1);
@@ -99,12 +100,23 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
   Set<String>? _detailIndex;
   final _indexTried = <String>{};
 
+  /// 지도 칸 크기(그리는 중에 알게 된다).
+  Size? _viewSize;
+  bool _clamping = false;
+  bool _placed = false;
+  late final _fly = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
+  Matrix4Tween? _flyTween;
+
   MapPrefs get _prefs => widget.prefs ?? MapPrefs.current;
 
   @override
   void initState() {
     super.initState();
-    _transform.addListener(() => _zoom.value = _transform.value.getMaxScaleOnAxis());
+    _transform.addListener(_onTransform);
+    _fly.addListener(() {
+      final t = _flyTween;
+      if (t != null) _transform.value = t.evaluate(CurvedAnimation(parent: _fly, curve: Curves.easeInOutCubic));
+    });
     _photos = widget.photos;
     if (_photos == null) {
       PhotoStore.instance()
@@ -125,6 +137,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
   @override
   void dispose() {
     _prefs.removeListener(_onPrefs);
+    _fly.dispose();
     _transform.dispose();
     _zoom.dispose();
     super.dispose();
@@ -257,7 +270,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
     final fit = MapFit(size, map.size);
     final p = fit.toMap(local);
     // 화면에서 손가락 크기(약 14px) 안이면 작은 지역도 잡히게 한다.
-    final tol = 14 / (fit.scale * _zoom.value);
+    // 이미 고른 곳이 있으면 빈 곳(바다)을 눌렀을 때 바로 풀리도록 정확히 누른 곳만 본다.
+    final tol = _selected == null ? 14 / (fit.scale * _zoom.value) : 0.0;
     var region = map.hitTest(p, tolerance: tol);
     if (region == null) {
       setState(() => _selected = null);
@@ -265,8 +279,9 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
     }
     final detail = _detailOf(region.code);
     if (detail != null) region = detail.hitTest(p, tolerance: tol / 2) ?? region;
-    // 누르면 고르기만 한다. 칠하기와 사진 넣기는 아래 판의 버튼으로 한다.
-    setState(() => _selected = region);
+    // 누르면 고르기만 하고, 고른 곳을 다시 누르면 풀린다. 칠하기와 사진 넣기는 아래 판의 버튼으로 한다.
+    final again = _selected?.code == region.code;
+    setState(() => _selected = again ? null : region);
   }
 
   Future<void> _pickPhoto(RegionShape r) async {
@@ -310,6 +325,183 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
     );
   }
 
+  // ---------- 화면 이동 ----------
+
+  /// 지도 밖 빈 곳이 화면을 차지하지 않게 이동 범위를 지도 테두리에 맞춘다.
+  void _onTransform() {
+    _zoom.value = _transform.value.getMaxScaleOnAxis();
+    final size = _viewSize, map = _map;
+    if (_clamping || size == null || map == null) return;
+    final m = _transform.value;
+    final z = m.getMaxScaleOnAxis();
+    final fit = MapFit(size, map.size);
+    final r = fit.offset & (map.size * fit.scale);
+    double clampAxis(double t, double lo, double hi, double view) {
+      final a = lo * z, b = hi * z;
+      if (b - a <= view) return (view - (a + b)) / 2;
+      return t.clamp(view - b, -a);
+    }
+
+    final tx = clampAxis(m.storage[12], r.left, r.right, size.width);
+    final ty = clampAxis(m.storage[13], r.top, r.bottom, size.height);
+    if ((tx - m.storage[12]).abs() > 0.01 || (ty - m.storage[13]).abs() > 0.01) {
+      _clamping = true;
+      final n = m.clone();
+      n.storage[12] = tx;
+      n.storage[13] = ty;
+      _transform.value = n;
+      _clamping = false;
+    }
+  }
+
+  Matrix4 _viewAt(Offset local, double z, {double anchorY = 0.5}) {
+    final size = _viewSize!;
+    final t = Offset(size.width / 2, size.height * anchorY) - local * z;
+    return Matrix4.identity()
+      ..translateByDouble(t.dx, t.dy, 0, 1)
+      ..scaleByDouble(z, z, 1, 1);
+  }
+
+  void _flyTo(Matrix4 target) {
+    _flyTween = Matrix4Tween(begin: _transform.value.clone(), end: target);
+    _fly.forward(from: 0);
+  }
+
+  /// 처음 열 때: 가로로 긴 지도(세계)는 세로 칸을 채우도록 확대하고, 다녀온 곳 쪽을 가운데에 둔다.
+  void _placeInitial() {
+    final size = _viewSize, map = _map;
+    if (_placed || size == null || map == null) return;
+    _placed = true;
+    final fit = MapFit(size, map.size);
+    final z = (size.height * 0.62 / (map.size.height * fit.scale)).clamp(1.0, 3.0);
+    if (z <= 1.01) return;
+    final t = _touched();
+    final on = map.regions.where((r) => widget.store.isVisited(_key(r.code)) || t.sgg.contains(r.code)).toList();
+    final c = on.isEmpty
+        ? Offset(map.size.width / 2, map.size.height * 0.42)
+        : on.map((r) => r.label).reduce((a, b) => a + b) / on.length.toDouble();
+    _transform.value = _viewAt(fit.toLocal(c), z);
+  }
+
+  /// 한 지역이 화면 위쪽에 크게 보이도록 이동한다(아래 판에 가리지 않게).
+  void _zoomToBounds(Rect b) {
+    final size = _viewSize, map = _map;
+    if (size == null || map == null) return;
+    final fit = MapFit(size, map.size);
+    final w = math.max(b.width * fit.scale, 1.0), h = math.max(b.height * fit.scale, 1.0);
+    final z = math.min(size.width * 0.7 / w, size.height * 0.45 / h).clamp(1.0, 24.0);
+    _flyTo(_viewAt(fit.toLocal(b.center), z, anchorY: 0.38));
+  }
+
+  /// 목록에서 고른 곳으로 지도를 옮기고 그곳을 고른다.
+  Future<void> _goTo(String code) async {
+    if (widget.scope == RegionScope.korea && code.length != 2) {
+      final want = widget.layers.indexWhere((l) => l.detailAssetDir != null);
+      if (want >= 0 && want != _layer) {
+        setState(() {
+          _layer = want;
+          _selected = null;
+        });
+        _transform.value = Matrix4.identity();
+      }
+    }
+    await _loadLayer();
+    final map = _map;
+    if (map == null || !mounted) return;
+    RegionShape? target = map.byCode(code);
+    Rect? bounds = target?.bounds;
+    if (target == null) {
+      String? parent;
+      String? inner = code;
+      if (widget.scope == RegionScope.korea && (code.startsWith('H') || code.startsWith('L'))) {
+        inner = code.startsWith('H') ? code : _ri?.emdOf(code);
+        parent = (inner ?? code).substring(1, 6);
+      } else if (widget.scope == RegionScope.world && code.contains('-')) {
+        parent = code.substring(0, code.indexOf('-'));
+      } else {
+        bounds = _groups?.byCode(code)?.bounds; // 시군구 지도에서 시도를 고른 경우
+      }
+      if (parent != null) {
+        final d = _detailOf(parent);
+        target = (inner == null ? null : d?.byCode(inner)) ?? map.byCode(parent);
+        bounds = target?.bounds;
+      }
+    }
+    if (bounds == null) return;
+    setState(() => _selected = target);
+    _zoomToBounds(bounds);
+  }
+
+  Future<void> _openVisits() async {
+    final code = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (c) => _VisitSheet(load: _visits),
+    );
+    if (code != null) await _goTo(code);
+  }
+
+  /// 다녀온 곳 목록(이름과 상위 지역).
+  Future<List<_Visit>> _visits() async {
+    final prefix = '${widget.scope.name}:';
+    final codes = {
+      ...widget.store.visitedKeys,
+      ...?_photos?.keys,
+    }.where((k) => k.startsWith(prefix)).map((k) => k.substring(prefix.length)).toList();
+    Future<RegionMap?> load(String a) async {
+      try {
+        return await RegionMap.loadAsset(a);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final bases = <RegionMap>[];
+    for (final a in {
+      for (final l in widget.layers) ...[l.asset, ?l.groupAsset],
+    }) {
+      final m = await load(a);
+      if (m != null) bases.add(m);
+    }
+    String nameOf(String c) {
+      for (final m in bases) {
+        final r = m.byCode(c);
+        if (r != null) return r.name;
+      }
+      return c;
+    }
+
+    final dir = widget.layers.map((l) => l.detailAssetDir).whereType<String>().firstOrNull;
+    final out = <_Visit>[];
+    for (final c in codes) {
+      if (widget.scope == RegionScope.korea && (c.startsWith('H') || c.startsWith('L'))) {
+        final emd = c.startsWith('H') ? c : _ri?.emdOf(c);
+        final sgg = (emd ?? c).substring(1, 6);
+        final d = dir == null ? null : await load('$dir/$sgg.json');
+        final emdName = emd == null ? null : d?.byCode(emd)?.name;
+        if (c.startsWith('H')) {
+          out.add(_Visit(c, emdName ?? c, '${nameOf(sgg.substring(0, 2))} ${nameOf(sgg)}'));
+        } else {
+          out.add(_Visit(c, _ri?.nameOf(c) ?? c, '${nameOf(sgg)} ${emdName ?? ''}'.trim()));
+        }
+      } else if (widget.scope == RegionScope.korea && c.length == 5) {
+        out.add(_Visit(c, nameOf(c), nameOf(c.substring(0, 2))));
+      } else if (widget.scope == RegionScope.world && c.contains('-')) {
+        final a3 = c.substring(0, c.indexOf('-'));
+        final d = dir == null ? null : await load('$dir/$a3.json');
+        out.add(_Visit(c, d?.byCode(c)?.name ?? c, nameOf(a3)));
+      } else {
+        out.add(_Visit(c, nameOf(c), ''));
+      }
+    }
+    out.removeWhere((v) => v.name == v.code); // 지도에 없는 옛 코드
+    out.sort((a, b) {
+      final g = (a.parent.isEmpty ? a.name : a.parent).compareTo(b.parent.isEmpty ? b.name : b.parent);
+      return g != 0 ? g : a.name.compareTo(b.name);
+    });
+    return out;
+  }
+
   void _zoomBy(double f) {
     final size = _viewerKey.currentContext?.size;
     if (size == null) return;
@@ -328,7 +520,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
   Widget build(BuildContext context) {
     final map = _map;
     final photos = _photos;
-    final accent = Theme.of(context).colorScheme.primary;
+    final accent = _prefs.accent.color;
     final ready = map != null && (_l.groupAsset == null || _groups != null);
     return Scaffold(
       body: !ready
@@ -357,6 +549,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
                       unit: _l.unit,
                       layers: widget.layers.map((l) => l.label).toList(),
                       layer: _layer,
+                      onList: _openVisits,
                       onLayer: (i) {
                         setState(() {
                           _layer = i;
@@ -370,38 +563,44 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
                       child: Stack(
                         children: [
                           Positioned.fill(
-                            child: InteractiveViewer(
-                              key: _viewerKey,
-                              transformationController: _transform,
-                              minScale: 1,
-                              maxScale: 24,
-                              child: LayoutBuilder(
-                                builder: (context, c) {
-                                  final size = c.biggest;
-                                  return Semantics(
-                                    label: '${widget.title} 지도',
-                                    hint: '지역을 누르면 골라져요. 칠하기는 아래 버튼으로 해요',
-                                    child: GestureDetector(
-                                      key: const Key('coloring-map'),
-                                      behavior: HitTestBehavior.opaque,
-                                      onTapUp: (d) => _onTap(map, d.localPosition, size),
-                                      child: CustomPaint(
-                                        size: size,
-                                        painter: MapPainter(
-                                          map: map,
-                                          groups: _groups,
-                                          detailOf: _detailOf,
-                                          colors: MapColors(accent: accent),
-                                          fillOf: fill,
-                                          zoom: _zoom,
-                                          selected: sel,
-                                          textScale: MediaQuery.textScalerOf(context).scale(1),
-                                          fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+                            child: ColoredBox(
+                              color: AppColors.sea,
+                              child: InteractiveViewer(
+                                key: _viewerKey,
+                                transformationController: _transform,
+                                minScale: 1,
+                                maxScale: 24,
+                                boundaryMargin: const EdgeInsets.all(double.infinity),
+                                child: LayoutBuilder(
+                                  builder: (context, c) {
+                                    final size = c.biggest;
+                                    _viewSize = size;
+                                    if (!_placed) WidgetsBinding.instance.addPostFrameCallback((_) => _placeInitial());
+                                    return Semantics(
+                                      label: '${widget.title} 지도',
+                                      hint: '지역을 누르면 골라져요. 칠하기는 아래 버튼으로 해요',
+                                      child: GestureDetector(
+                                        key: const Key('coloring-map'),
+                                        behavior: HitTestBehavior.opaque,
+                                        onTapUp: (d) => _onTap(map, d.localPosition, size),
+                                        child: CustomPaint(
+                                          size: size,
+                                          painter: MapPainter(
+                                            map: map,
+                                            groups: _groups,
+                                            detailOf: _detailOf,
+                                            colors: MapColors(accent: accent),
+                                            fillOf: fill,
+                                            zoom: _zoom,
+                                            selected: sel,
+                                            textScale: MediaQuery.textScalerOf(context).scale(1),
+                                            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  );
-                                },
+                                    );
+                                  },
+                                ),
                               ),
                             ),
                           ),
@@ -451,7 +650,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
       path: path,
       status: status,
       photo: photos?.imageFor(key),
-      swatch: Theme.of(context).colorScheme.primary,
+      swatch: _prefs.accent.color,
       amount: f.amount,
       visited: visited,
       hasPhoto: photos?.hasPhoto(key) ?? false,
@@ -486,6 +685,7 @@ class _Header extends StatelessWidget {
     required this.layers,
     required this.layer,
     required this.onLayer,
+    required this.onList,
   });
 
   final String title;
@@ -495,14 +695,15 @@ class _Header extends StatelessWidget {
   final List<String> layers;
   final int layer;
   final ValueChanged<int> onLayer;
+  final VoidCallback onList;
 
   @override
   Widget build(BuildContext context) {
-    final accent = Theme.of(context).colorScheme.primary;
+    final accent = AppColors.ink;
     const base = TextStyle(fontSize: 14.5, color: AppColors.muted, height: 1.4);
     return DecoratedBox(
       decoration: const BoxDecoration(
-        color: AppColors.paper,
+        color: AppColors.card,
         border: Border(bottom: BorderSide(color: AppColors.line)),
       ),
       child: SafeArea(
@@ -512,8 +713,23 @@ class _Header extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.6)),
-              const SizedBox(height: 2),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.6),
+                    ),
+                  ),
+                  TextButton.icon(
+                    key: const Key('visit-list'),
+                    onPressed: onList,
+                    icon: const Icon(Icons.format_list_bulleted, size: 20),
+                    label: const Text('다녀온 곳'),
+                    style: TextButton.styleFrom(minimumSize: const Size(48, 44)),
+                  ),
+                ],
+              ),
               // 숫자는 실제 기록에서만 나온다. 기록이 없으면 처음 할 일을 알려 준다.
               Text.rich(
                 key: const Key('map-summary'),
@@ -554,7 +770,7 @@ class _Tabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = Theme.of(context).colorScheme.primary;
+    final accent = AppColors.ink;
     return Row(
       children: [
         for (var i = 0; i < labels.length; i++)
@@ -927,6 +1143,94 @@ class _RiSheet extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _Visit {
+  const _Visit(this.code, this.name, this.parent);
+  final String code;
+  final String name;
+  final String parent;
+}
+
+/// 다녀온 곳 목록. 줄을 누르면 그 코드를 돌려주고 닫힌다.
+class _VisitSheet extends StatelessWidget {
+  const _VisitSheet({required this.load});
+
+  final Future<List<_Visit>> Function() load;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.75),
+      child: FutureBuilder<List<_Visit>>(
+        future: load(),
+        builder: (context, snap) {
+          final list = snap.data;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: Text(
+                  list == null ? '다녀온 곳' : '다녀온 곳 ${list.length}곳',
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5),
+                ),
+              ),
+              const Divider(),
+              if (list == null)
+                const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                )
+              else if (list.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 24, 20, 32),
+                  child: Text(
+                    '아직 다녀온 곳이 없어요. 지도에서 지역을 고르고 칠하기를 누르면 여기에 모여요.',
+                    style: TextStyle(fontSize: 14.5, color: AppColors.muted, height: 1.5),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: list.length,
+                    separatorBuilder: (_, _) => const Divider(indent: 20),
+                    itemBuilder: (context, i) {
+                      final v = list[i];
+                      return InkWell(
+                        onTap: () => Navigator.pop(context, v.code),
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 56),
+                          padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(v.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                                    if (v.parent.isNotEmpty)
+                                      Text(v.parent, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+                                  ],
+                                ),
+                              ),
+                              const Icon(Icons.chevron_right, color: AppColors.muted),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              SizedBox(height: MediaQuery.paddingOf(context).bottom + 8),
+            ],
+          );
+        },
+      ),
     );
   }
 }

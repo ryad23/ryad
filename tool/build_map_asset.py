@@ -22,6 +22,13 @@ def proj_korea(lon, lat):
     return lon * math.cos(math.radians(36.0)), -lat
 
 
+def proj_miller(lon, lat):
+    # Miller 원통도법: 지도 앱(메르카토르)에 익숙한 모양에 가깝고 극지방이 덜 부푼다.
+    phi = math.radians(max(-85.0, min(85.0, lat)))
+    y = 1.25 * math.log(math.tan(math.pi / 4 + 0.4 * phi))
+    return lon, -math.degrees(y)
+
+
 def proj_world(lon, lat):
     # Equal Earth: 면적 비율이 맞고 모양도 자연스러운 세계지도 투영.
     lam, phi = math.radians(lon), math.radians(lat)
@@ -100,11 +107,11 @@ def main():
     ap.add_argument('--code', required=True)
     ap.add_argument('--name', required=True)
     ap.add_argument('--group')
-    ap.add_argument('--proj', default='korea', choices=['korea', 'world'])
+    ap.add_argument('--proj', default='korea', choices=['korea', 'world', 'miller'])
     ap.add_argument('--source', default='')
     ap.add_argument('--drop', default='')
     a = ap.parse_args()
-    proj = proj_korea if a.proj == 'korea' else proj_world
+    proj = {'korea': proj_korea, 'world': proj_world, 'miller': proj_miller}[a.proj]
     drop = set(filter(None, a.drop.split(',')))
 
     d = json.load(open(a.src, encoding='utf-8'))

@@ -46,6 +46,16 @@ class RiIndex {
 
   List<Ri> risOf(String emdCode) => _byEmd[emdCode] ?? const [];
 
+  /// 리 이름.
+  String? nameOf(String riCode) {
+    final emd = _emdOfRi[riCode];
+    if (emd == null) return null;
+    for (final r in risOf(emd)) {
+      if (r.code == riCode) return r.name;
+    }
+    return null;
+  }
+
   /// 리가 속한 읍면 코드.
   String? emdOf(String riCode) => _emdOfRi[riCode];
 }

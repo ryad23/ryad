@@ -13,7 +13,7 @@
        -simplify 4% keep-shapes -o simple.geojson
    build_adm1_assets.py split simple.geojson world_kor_4pct.geojson OUT_DIR
 
-   world_kor_4pct.geojson은 world.json과 같은 좌표 틀(위치·축척)을 다시 구하는 데 쓴다.
+   world_kor_4pct.geojson은 world.json(Miller 도법, 남극 제외)과 같은 좌표 틀(위치·축척)을 다시 구하는 데 쓴다.
    결과: OUT_DIR/<ADM0_A3>.json (지역 코드 "<ADM0_A3>-<번호>", group은 나라 코드),
          OUT_DIR/index.json (나눠 칠할 수 있는 나라 코드 목록)
 """
@@ -23,7 +23,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
-from build_map_asset import label_point, proj_world, ring_area  # noqa: E402
+from build_map_asset import label_point, proj_miller as proj_world, ring_area  # noqa: E402
 
 KO = {
     'JPN': {'Kyushu': '규슈', 'Shikoku': '시코쿠', 'Chugoku': '주고쿠', 'Kinki': '간사이', 'Chubu': '주부',
@@ -71,6 +71,9 @@ KO = {
 
 NO_GROUP = {'USA'}
 
+# 세계 지도에서 뺀 나라(남극). world.json을 만들 때의 --drop과 같아야 한다.
+DROP = {'ATA'}
+
 
 def prep(src, out):
     d = json.load(open(src, encoding='utf-8'))
@@ -101,6 +104,8 @@ def world_frame(path):
     d = json.load(open(path, encoding='utf-8'))
     pts = []
     for f in d['features']:
+        if f['properties'].get('ADM0_A3') in DROP:
+            continue
         g = f['geometry']
         polys = g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]
         for poly in polys:
@@ -138,7 +143,7 @@ def split(src, world, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     index = []
     for a3, items in sorted(by.items()):
-        if len(items) < 2:
+        if len(items) < 2 or a3 in DROP:
             continue  # 지역이 하나뿐이면 나눌 필요가 없다
         items.sort(key=lambda x: x[0])
         regions = []

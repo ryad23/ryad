@@ -186,6 +186,7 @@ class _Row extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 56),
         padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
         decoration: const BoxDecoration(
+          color: AppColors.card,
           border: Border(bottom: BorderSide(color: AppColors.line)),
         ),
         child: Row(
@@ -203,7 +204,7 @@ class _Row extends StatelessWidget {
                       color: !enabled
                           ? AppColors.muted
                           : danger
-                          ? const Color(0xFFB23B2A)
+                          ? AppColors.danger
                           : AppColors.ink,
                     ),
                   ),

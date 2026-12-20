@@ -17,7 +17,7 @@ class MapColors {
   Color get groupEdge => AppColors.groupEdge;
   Color get selected => AppColors.highlight;
   Color get text => AppColors.ink;
-  Color get halo => AppColors.paper;
+  Color get halo => AppColors.land;
 
   /// [amount] 0(안 감)~1(다 감) 사이 색. 일부만 간 곳은 옅게 칠한다.
   Color fill(double amount) {

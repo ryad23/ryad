@@ -7,30 +7,39 @@ class AccentOption {
   final Color color;
 }
 
-/// 앱 전체 색과 글꼴. 흰 바탕, 먹색 글자, 옅은 회색 땅에 색칠 색 하나만 쓴다.
+/// 앱 전체 색과 글꼴.
+///
+/// iOS 기본 색(Human Interface Guidelines의 system colors)과 지도 앱의 바다·땅 색을 따랐다.
+/// 화면 바탕은 밝은 회색, 글자는 거의 검정, 지도는 파란 바다 위 밝은 땅, 다녀온 곳만 선명한 색.
 abstract final class AppColors {
-  static const paper = Color(0xFFF7F7F5); // 바탕(바다)
+  static const paper = Color(0xFFF2F2F7); // 화면 바탕 (systemGroupedBackground)
   static const card = Color(0xFFFFFFFF); // 판
-  static const ink = Color(0xFF1B1C1E); // 글자
-  static const muted = Color(0xFF6B6D70); // 보조 글자
-  static const line = Color(0xFFE3E3E0); // 구분선
-  static const land = Color(0xFFE6E5E1); // 안 가 본 땅
-  static const landEdge = Color(0xFFFFFFFF); // 땅 사이 경계(흰 선)
-  static const groupEdge = Color(0xFF8E8F92); // 상위 경계
-  static const highlight = Color(0xFF1B1C1E); // 선택 테두리
+  static const ink = Color(0xFF1C1C1E); // 글자 (label)
+  static const muted = Color(0xFF8A8A8E); // 보조 글자 (secondaryLabel)
+  static const line = Color(0xFFE5E5EA); // 구분선 (systemGray5)
+  static const sea = Color(0xFFB5DAF5); // 바다
+  static const land = Color(0xFFF7F5F0); // 안 가 본 땅
+  static const landEdge = Color(0xFFC9C5BD); // 땅 사이 경계
+  static const groupEdge = Color(0xFF8E8A82); // 상위 경계(시도)
+  static const highlight = Color(0xFF1C1C1E); // 선택 테두리
+  static const danger = Color(0xFFFF3B30); // 지우기 (systemRed)
+  static const tint = Color(0xFF007AFF); // 버튼, 선택 (systemBlue)
 
   static const accents = [
-    AccentOption('남색', Color(0xFF233B5D)),
-    AccentOption('녹색', Color(0xFF2F5747)),
-    AccentOption('와인', Color(0xFF7A2C38)),
-    AccentOption('먹색', Color(0xFF3B3D41)),
-    AccentOption('황토', Color(0xFF9C6B2A)),
+    AccentOption('주황', Color(0xFFFF9500)),
+    AccentOption('빨강', Color(0xFFFF3B30)),
+    AccentOption('초록', Color(0xFF34C759)),
+    AccentOption('파랑', Color(0xFF007AFF)),
+    AccentOption('보라', Color(0xFFAF52DE)),
+    AccentOption('분홍', Color(0xFFFF2D55)),
   ];
 }
 
+/// 버튼과 선택 표시는 [AppColors.tint]로 통일하고, 색칠 색은 지도에만 쓴다.
 ThemeData buildAppTheme(Color accent) {
-  final scheme = ColorScheme.fromSeed(seedColor: accent, surface: AppColors.card).copyWith(
-    primary: accent,
+  const tint = AppColors.tint;
+  final scheme = ColorScheme.fromSeed(seedColor: tint, surface: AppColors.card).copyWith(
+    primary: tint,
     onPrimary: Colors.white,
     surface: AppColors.card,
     onSurface: AppColors.ink,
@@ -90,6 +99,13 @@ ThemeData buildAppTheme(Color accent) {
       iconTheme: WidgetStateProperty.resolveWith(
         (s) => IconThemeData(size: 22, color: s.contains(WidgetState.selected) ? AppColors.ink : AppColors.muted),
       ),
+    ),
+    switchTheme: SwitchThemeData(
+      trackColor: WidgetStateProperty.resolveWith(
+        (st) => st.contains(WidgetState.selected) ? const Color(0xFF34C759) : const Color(0xFFE9E9EA),
+      ),
+      thumbColor: const WidgetStatePropertyAll(Colors.white),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
     dividerTheme: const DividerThemeData(color: AppColors.line, thickness: 1, space: 1),
     listTileTheme: const ListTileThemeData(iconColor: AppColors.muted),
