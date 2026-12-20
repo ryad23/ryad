@@ -13,3 +13,20 @@ String withRo(String word) => '$word${_hasFinal(word, ignoreRieul: true) ? '으�
 
 /// 종로구를, 상면을.
 String withObj(String word) => '$word${_hasFinal(word) ? '을' : '를'}';
+
+/// 월항면은, 오사카부는.
+String withTopic(String word) => '$word${_hasFinal(word) ? '은' : '는'}';
+
+/// 3559 → 3,559
+String commas(int n) {
+  final s = n.abs().toString();
+  final b = StringBuffer(n < 0 ? '-' : '');
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+    b.write(s[i]);
+  }
+  return b.toString();
+}
+
+/// 읍면동이, 리가.
+String withSubj(String word) => '$word${_hasFinal(word) ? '이' : '가'}';

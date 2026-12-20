@@ -33,12 +33,13 @@ void main() {
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
     }
-    expect(find.text('국내 여행'), findsOneWidget);
+    expect(find.text('국내 지도'), findsOneWidget);
     expect(find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true), findsOneWidget);
   });
 
   testWidgets('뒤로가기는 두 번 눌러야 꺼지고, 설정에서 한 번으로 바꾼다', (tester) async {
     PhotoStore.setInstanceForTest(await PhotoStore.forTest(Directory.systemTemp.createTempSync('p')));
+    SharedPreferences.setMockInitialValues({'guide_seen_v1': true});
     MapPrefs.resetForTest();
     await MapPrefs.load();
     var pops = 0;
@@ -57,7 +58,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pump();
     expect(pops, 0);
-    expect(find.text('한 번 더 누르면 앱이 꺼져요'), findsOneWidget);
+    expect(find.text('뒤로 가기를 한 번 더 누르면 앱이 닫혀요.'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pump();
     expect(pops, 1);
@@ -81,5 +82,45 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pump();
     expect(pops, 2);
+  });
+
+  testWidgets('처음 켜면 사용 안내를 넘겨 보고, 설정에서 다시 본다', (tester) async {
+    PhotoStore.setInstanceForTest(await PhotoStore.forTest(Directory.systemTemp.createTempSync('p')));
+    MapPrefs.resetForTest();
+    await MapPrefs.load();
+    final store = await VisitStore.load();
+    await tester.pumpWidget(TravelColorMapApp(store: store));
+    await tester.pump();
+    expect(find.byKey(const Key('guide')), findsOneWidget);
+    expect(find.text('1 / 6'), findsOneWidget);
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(find.byKey(const Key('guide-next')));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('6 / 6'), findsOneWidget);
+    expect(find.text('시작하기'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('guide-next')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byKey(const Key('guide')), findsNothing);
+    expect(MapPrefs.current.guideSeen, isTrue);
+    expect((await SharedPreferences.getInstance()).getBool('guide_seen_v1'), isTrue);
+
+    await tester.tap(find.text('설정'));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.scrollUntilVisible(find.byKey(const Key('guide-again')), 200);
+    await tester.tap(find.byKey(const Key('guide-again')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byKey(const Key('guide')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('guide-skip')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byKey(const Key('guide')), findsNothing);
   });
 }

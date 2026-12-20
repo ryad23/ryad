@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/storage/map_prefs.dart';
 import '../../core/storage/photo_store.dart';
 import '../../core/storage/visit_store.dart';
+import '../../core/text/korean.dart';
 import '../../core/theme/app_theme.dart';
+import '../guide/guide_screen.dart';
 
 /// 설정. 같은 종류의 항목은 카드 없이 줄을 맞춰 나열한다.
 class SettingsScreen extends StatefulWidget {
@@ -32,8 +34,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(photos > 0 ? '$label 기록 $records건과 사진 $photos장을 삭제할까요?' : '$label 기록 $records건을 삭제할까요?'),
-        content: Text('$other 기록은 그대로 남아요. 기기에 있는 원본 사진은 지워지지 않아요. 삭제한 기록은 되돌릴 수 없어요.'),
+        title: Text(
+          photos > 0
+              ? '$label 기록 ${commas(records)}건과 사진 ${commas(photos)}장을 삭제할까요?'
+              : '$label 기록 ${commas(records)}건을 삭제할까요?',
+        ),
+        content: Text('$other 기록은 그대로 남아요. 휴대전화 원본 사진은 지워지지 않아요. 삭제한 기록은 되돌릴 수 없어요.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('취소')),
           FilledButton(
@@ -55,7 +61,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final empty = records + photos == 0;
     return _Row(
       title: '$label 기록 삭제',
-      subtitle: empty ? '삭제할 기록이 없어요' : (photos > 0 ? '기록 $records건, 사진 $photos장' : '기록 $records건'),
+      subtitle: empty
+          ? '삭제할 기록이 없어요'
+          : (photos > 0 ? '기록 ${commas(records)}건, 사진 ${commas(photos)}장' : '기록 ${commas(records)}건'),
       danger: true,
       onTap: empty ? null : () => _confirmClear(prefix, label, other, records, photos),
     );
@@ -77,7 +85,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
                   child: Text('설정', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.6)),
                 ),
-                const _Section('지도 색상'),
+                const _Section('기록 색상'),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
                   child: Row(
@@ -93,9 +101,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                   ),
                 ),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 4, 20, 0),
-                  child: Text('사진 없는 지역의 색이 함께 바뀌어요.', style: TextStyle(fontSize: 13, color: AppColors.muted)),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                  child: Builder(
+                    builder: (context) {
+                      // 색을 따로 고른 곳과 사진이 보이는 곳은 바뀌지 않는다.
+                      final n = store.visitedKeys
+                          .where((k) => store.colorOf(k) == null && !(_photos?.hasPhoto(k) ?? false))
+                          .length;
+                      return Text(
+                        n > 0 ? '색을 따로 고르지 않은 기록 ${commas(n)}건의 색이 함께 바뀌어요.' : '새로 칠하는 곳에 쓰는 색이에요.',
+                        style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                      );
+                    },
+                  ),
                 ),
                 const _Section('기록'),
                 _clearRow('korea:', '국내', '해외'),
@@ -103,10 +122,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const _Section('앱'),
                 _Row(
                   key: const Key('exit-once'),
-                  title: '뒤로가기 한 번에 끄기',
-                  subtitle: prefs.exitOnce ? '한 번 누르면 바로 꺼져요.' : '두 번 눌러야 앱이 꺼져요.',
+                  title: '뒤로 가기 한 번으로 앱 닫기',
+                  subtitle: prefs.exitOnce ? '뒤로 가기를 한 번 누르면 앱이 닫혀요.' : '뒤로 가기를 두 번 눌러야 앱이 닫혀요.',
                   onTap: () => prefs.setExitOnce(!prefs.exitOnce),
                   trailing: Switch(value: prefs.exitOnce, onChanged: prefs.setExitOnce),
+                ),
+                _Row(
+                  key: const Key('guide-again'),
+                  title: '사용 안내 다시 보기',
+                  subtitle: '처음 켰을 때 본 안내를 한 장씩 넘겨 봐요.',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      fullscreenDialog: true,
+                      builder: (c) => GuideScreen(onDone: () => Navigator.of(c).pop()),
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
                 ),
                 const _Section('지도와 글꼴 출처'),
                 const Padding(

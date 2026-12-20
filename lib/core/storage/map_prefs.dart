@@ -7,16 +7,18 @@ import '../theme/app_theme.dart';
 
 /// 지도 설정: 어느 시군구를 읍면동까지 나눠 칠할지, 색칠 색.
 class MapPrefs extends ChangeNotifier {
-  MapPrefs._(this._prefs, this._detailed, this._accent, [this._exitOnce = false]);
+  MapPrefs._(this._prefs, this._detailed, this._accent, [this._exitOnce = false, this._guideSeen = true]);
 
   static const _detailKey = 'detailed_regions_v1';
   static const _accentKey = 'accent_v1';
   static const _exitOnceKey = 'exit_once_v1';
+  static const _guideKey = 'guide_seen_v1';
 
   final SharedPreferences? _prefs;
   final Set<String> _detailed;
   int _accent;
   bool _exitOnce;
+  bool _guideSeen;
 
   static MapPrefs? _current;
 
@@ -32,6 +34,7 @@ class MapPrefs extends ChangeNotifier {
       set,
       (p.getInt(_accentKey) ?? 0).clamp(0, AppColors.accents.length - 1),
       p.getBool(_exitOnceKey) ?? false,
+      p.getBool(_guideKey) ?? false,
     );
   }
 
@@ -66,5 +69,15 @@ class MapPrefs extends ChangeNotifier {
     _exitOnce = on;
     notifyListeners();
     await _prefs?.setBool(_exitOnceKey, on);
+  }
+
+  /// 처음 켤 때 보는 사용 안내를 이미 봤는지(설정을 불러오지 않은 시험에서는 본 것으로 둔다).
+  bool get guideSeen => _guideSeen;
+
+  Future<void> setGuideSeen(bool on) async {
+    if (on == _guideSeen) return;
+    _guideSeen = on;
+    notifyListeners();
+    await _prefs?.setBool(_guideKey, on);
   }
 }

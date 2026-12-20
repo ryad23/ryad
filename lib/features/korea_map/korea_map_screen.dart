@@ -49,5 +49,5 @@ class KoreaMapScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      ColoringMapPage(title: '국내 여행', scope: RegionScope.korea, layers: layers, store: store);
+      ColoringMapPage(title: '국내 지도', scope: RegionScope.korea, layers: layers, store: store);
 }

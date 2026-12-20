@@ -6,6 +6,7 @@ import 'core/nav/back_guard.dart';
 import 'core/storage/map_prefs.dart';
 import 'core/storage/visit_store.dart';
 import 'core/theme/app_theme.dart';
+import 'features/guide/guide_screen.dart';
 import 'features/korea_map/korea_map_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/world_map/world_map_screen.dart';
@@ -24,7 +25,8 @@ class TravelColorMapApp extends StatelessWidget {
         title: '여행 색칠지도',
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(prefs.accent.color),
-        home: HomeShell(store: store),
+        // 처음 켜면 사용 안내를 먼저 보여 준다(설정에서 다시 볼 수 있다).
+        home: prefs.guideSeen ? HomeShell(store: store) : GuideScreen(onDone: () => prefs.setGuideSeen(true)),
       ),
     );
   }
@@ -59,7 +61,7 @@ class _HomeShellState extends State<HomeShell> {
       ..showSnackBar(
         const SnackBar(
           key: Key('exit-hint'),
-          content: Text('한 번 더 누르면 앱이 꺼져요'),
+          content: Text('뒤로 가기를 한 번 더 누르면 앱이 닫혀요.'),
           duration: Duration(seconds: 2),
           behavior: SnackBarBehavior.floating,
         ),

@@ -244,11 +244,12 @@ void main() {
       expect(find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true), findsOneWidget);
       await tapRegion(tester, sgg, '11110');
       expect(store.isVisited('korea:11110'), isFalse); // 누르기만 해서는 안 칠한다
-      expect(find.text('리 고르기'), findsNothing); // 시군구 탭에는 리 버튼이 없다
+      expect(find.textContaining(RegExp(r'^리 \d')), findsNothing); // 시군구 탭에는 리 버튼이 없다
+      expect(find.byKey(const Key('sub-regions')), findsOneWidget); // 읍면동으로 들어가는 길
       await tester.tap(find.text('칠하기'));
       await tester.pump();
       expect(store.isVisited('korea:11110'), isTrue);
-      expect(find.text('시군구 256곳 중 1곳을 다녀왔어요', findRichText: true), findsOneWidget);
+      expect(find.text('방문 시군구 1곳   전체 256곳', findRichText: true), findsOneWidget);
       final reopened = await tester.runAsync(VisitStore.load);
       expect(reopened!.isVisited('korea:11110'), isTrue);
     });
@@ -287,7 +288,7 @@ void main() {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
-      expect(find.text('국내 방문 기록'), findsOneWidget);
+      expect(find.text('국내에서 다녀온 곳'), findsOneWidget);
       expect(find.text('시군구 1'), findsOneWidget); // 단계마다 탭, 시도로 묶는다
       expect(find.text('읍면동 0'), findsOneWidget);
       expect(find.text('서울특별시'), findsOneWidget);
@@ -299,7 +300,7 @@ void main() {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
-      expect(find.text('서울특별시 시군구 25곳 중 1곳을 다녀왔어요', findRichText: true), findsOneWidget);
+      expect(find.text('서울특별시 시군구 25곳 중 1곳 방문', findRichText: true), findsOneWidget);
       await tester.tap(find.text('종로구', findRichText: true).last);
       for (var i = 0; i < 30; i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
@@ -339,7 +340,19 @@ void main() {
       await tester.pump();
       expect(store.isVisited('korea:H1111053000'), isTrue);
       expect(find.textContaining('사직동', findRichText: true), findsWidgets);
-      expect(find.textContaining('곳 중 1곳을 다녀왔어요', findRichText: true), findsOneWidget);
+      expect(find.textContaining('방문 읍면동 1곳', findRichText: true), findsOneWidget);
+
+      // 목록도 지도와 같은 기준: 안에 읍면동 기록이 있는 시군구는 다녀온 시군구로 센다
+      await tester.tap(find.byKey(const Key('visit-list')));
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text('시군구 1'), findsOneWidget);
+      expect(find.text('읍면동 1'), findsOneWidget);
+      await tester.tap(find.text('시군구 1'));
+      await tester.pump();
+      expect(find.textContaining('사직동 기록', findRichText: true), findsOneWidget);
     });
 
     testWidgets('리 탭에서 읍면을 누르면 리를 고른다', (tester) async {
@@ -351,12 +364,12 @@ void main() {
       await tapRegion(tester, emd, 'H4182025000'); // 가평읍: 고르기만
       expect(store.isVisited('korea:H4182025000'), isFalse);
       expect(find.text('칠하기'), findsNothing); // 리 탭에서는 읍면을 칠하지 않는다
-      await tester.tap(find.text('리 고르기'));
+      await tester.tap(find.text('리 14곳 보기'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('읍내리'));
       await tester.pump();
       expect(store.isVisited('korea:L4182025021'), isTrue);
-      expect(find.text('14곳 중 1곳을 골랐어요'), findsOneWidget);
+      expect(find.text('14곳 중 1곳 선택'), findsOneWidget);
     });
 
     testWidgets('해외는 나라, 지역, 세부 탭으로 나눠 칠한다', (tester) async {
@@ -387,7 +400,11 @@ void main() {
       await tester.pump();
       expect(store.isVisited('world:JPN'), isTrue);
       await tester.tap(find.text('기록 삭제'));
-      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.text('일본 기록을 삭제할까요?'), findsOneWidget); // 삭제는 확인을 받는다
+      await tester.tap(find.byKey(const Key('confirm-action')));
+      await tester.pumpAndSettle();
+      expect(store.isVisited('world:JPN'), isFalse);
 
       // 지역 탭: 묶어 둔 지방(간토) 안의 도도부현을 바로 고른다
       await tester.tap(find.text('지역'));
@@ -404,8 +421,8 @@ void main() {
       await tester.tap(find.text('칠하기'));
       await tester.pump();
       expect(store.isVisited('world:${tochigi.code}'), isTrue);
-      // 칠한 뒤에는 기록 삭제가 맨 왼쪽, 다른 색도 고를 수 있다
-      expect(tester.getTopLeft(find.text('기록 삭제')).dx, lessThan(tester.getTopLeft(find.text('사진 넣기')).dx));
+      // 칠한 뒤에도 칠하기가 있던 첫 자리에 기록 삭제가 오지 않는다. 다른 색도 고를 수 있다
+      expect(tester.getTopLeft(find.text('기록 삭제')).dx, greaterThan(tester.getTopLeft(find.text('사진 추가')).dx));
       await tester.tap(find.bySemanticsLabel('파랑으로 칠하기'));
       await tester.pump();
       expect(store.colorOf('world:${tochigi.code}'), 3);
@@ -430,9 +447,13 @@ void main() {
       await settle(60);
       await tapRegion(tester, inTochigi, city.code);
       expect(find.textContaining('도치기현', findRichText: true), findsWidgets);
-      await tester.tap(find.text('칠하기'));
+      // 위 단계(도치기현) 색이 보이는 곳: 누구의 색인지 알려 주고, 따로 칠할 수 있다
+      expect(find.text('도치기현 색으로 표시 중'), findsOneWidget);
+      await tester.tap(find.text('우쓰노미야시 따로 칠하기'));
       await tester.pump();
       expect(store.isVisited('world:${city.code}'), isTrue);
+      // 시를 따로 칠해도 도치기현 기록은 그대로
+      expect(store.isVisited('world:${tochigi.code}'), isTrue);
     });
 
     testWidgets('사진을 넣으면 저장되고, 다시 누르면 선택만 풀린다', (tester) async {
@@ -444,7 +465,7 @@ void main() {
         );
       final store = await pumpKorea(tester, pick: () async => src);
       await tapRegion(tester, sgg, '11110'); // 종로구 고르기
-      await tester.tap(find.text('사진 넣기'));
+      await tester.tap(find.text('사진 추가'));
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
       await tester.pump();
       expect(photos.hasPhoto('korea:11110'), isTrue);
@@ -468,6 +489,10 @@ void main() {
       await tapRegion(tester, sgg, '11110');
 
       await tester.tap(find.text('사진만 빼기'));
+      await tester.pumpAndSettle();
+      expect(find.text('지도에서 사진을 뺄까요?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('confirm-action')));
+      await tester.pumpAndSettle();
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
       expect(photos.hasPhoto('korea:11110'), isFalse);
