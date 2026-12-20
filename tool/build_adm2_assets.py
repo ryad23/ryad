@@ -2,8 +2,8 @@
 
 사용: build_adm2_assets.py grouped.geojson world_kor_4pct.geojson OUT_DIR A3=simplified.geojson[:출처] ...
 
-- grouped.geojson: build_adm1_assets.py prep 결과(경도·위도). 2단계 지역의 대표점이 어느 1단계 지역에
-  드는지 찾는 데 쓴다. 어느 곳에도 들지 않으면(해안 오차) 가장 가까운 지역에 넣는다.
+- simple.geojson: 앱의 1단계 지역 경계(mapshaper로 묶은 결과, 경도·위도). 2단계 지역의 대표점이 어느
+  1단계 지역에 드는지 찾고, 2단계 지역들이 그 경계를 빈틈없이 채우도록 잘라 맞추는 데 쓴다.
 - simplified.geojson: geoBoundaries gbOpen ADM2를 mapshaper로 줄인 것
   (npx mapshaper geoBoundaries-USA-ADM2_simplified.geojson -simplify 12% keep-shapes -o s_USA.geojson precision=0.0001)
 - 지역 코드는 '<1단계 코드>-<번호>'이고 data/boundaries/adm1_ids.json에 '<1단계 코드>|<이름>'으로 고정한다.
@@ -14,11 +14,34 @@ import json
 import os
 import sys
 
-from shapely.geometry import shape
+from shapely.geometry import mapping, shape
+from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
 sys.path.insert(0, os.path.dirname(__file__))
 from build_adm1_assets import IDS, _polys, proj_world, world_frame, write_children  # noqa: E402
+
+
+def _fit(parent, children):
+    """안쪽 지역들이 바깥 지역을 빈틈없이, 넘치지 않게 채우도록 맞춘다.
+    바깥 지역 밖으로 나간 부분은 잘라 내고, 남은 빈 곳은 가장 가까운 안쪽 지역에 붙인다.
+    (자료 출처가 달라 생기는 해안선 어긋남을 없앤다.)"""
+    fitted = [c.intersection(parent) for c in children]
+    rest = parent.difference(unary_union([f for f in fitted if not f.is_empty]))
+    pieces = [rest] if rest.geom_type == 'Polygon' else list(getattr(rest, 'geoms', []))
+    extra = collections.defaultdict(list)
+    for piece in pieces:
+        if piece.is_empty or piece.geom_type != 'Polygon' or piece.area <= 0:
+            continue
+        best = min(range(len(fitted)), key=lambda j: fitted[j].distance(piece) if not fitted[j].is_empty else 1e9)
+        extra[best].append(piece)
+    out = []
+    for j, f in enumerate(fitted):
+        g = unary_union([f, *extra[j]]) if extra[j] else f
+        if not g.is_empty and g.geom_type == 'GeometryCollection':
+            g = unary_union([p for p in g.geoms if p.geom_type in ('Polygon', 'MultiPolygon')])
+        out.append(g.buffer(0) if not g.is_empty else None)
+    return out
 
 
 def main():
@@ -48,12 +71,12 @@ def main():
     for a3, path, source in jobs:
         ps = parents[a3]
         tree = STRtree([g for _, g in ps])
-        by = collections.defaultdict(list)
+        kids = collections.defaultdict(list)  # parent index -> [(name, key, geom)]
         seen = collections.Counter()
         for f in json.load(open(path, encoding='utf-8'))['features']:
             if not f['geometry']:
                 continue
-            g = shape(f['geometry'])
+            g = shape(f['geometry']).buffer(0)
             pt = g.representative_point()
             hits = [i for i in tree.query(pt) if ps[i][1].contains(pt)]
             if hits:
@@ -62,15 +85,24 @@ def main():
                 i = int(tree.nearest(pt))
                 if ps[i][1].distance(pt) > 0.3:
                     continue  # 1단계 지역이 따로 없는 곳(미국령 괌 등 다른 나라로 그린 곳)
-            parent = ps[i][0]
-            polys = _polys(f['geometry'], T)
             name = f['properties'].get('shapeName') or ''
-            if polys and name:
-                key = f'{parent}|{name}'
-                seen[key] += 1
-                if seen[key] > 1:
-                    key += f'|{seen[key]}'
-                by[parent].append((name, polys, key))
+            if not name:
+                continue
+            key = f'{ps[i][0]}|{name}'
+            seen[key] += 1
+            if seen[key] > 1:
+                key += f'|{seen[key]}'
+            kids[i].append((name, key, g))
+        by = collections.defaultdict(list)
+        for i, items in kids.items():
+            parent, P = ps[i]
+            fitted = _fit(P, [g for _, _, g in items])
+            for (name, key, _), g in zip(items, fitted):
+                if g is None or g.is_empty:
+                    continue
+                polys = _polys(mapping(g), T)
+                if polys:
+                    by[parent].append((name, polys, key))
         before = len(index)
         write_children(by, ids, out_dir, index, W, H, f'geoBoundaries, {source}')
         print(a3, sum(len(v) for v in by.values()), 'regions in', len(index) - before, 'files')

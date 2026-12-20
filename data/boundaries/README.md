@@ -94,3 +94,10 @@ npx mapshaper HangJeongDong_ver20261001.geojson -dissolve sgg copy-fields=sggnm,
   `build_map_asset.py sido_from_emd.geojson assets/maps/korea_sido.json --code sido --name sidonm --digits 2 --source ...`
   `build_map_asset.py sgg_from_emd.geojson assets/maps/korea_sgg.json --code sgg --name sggnm --group sido --digits 2 --source ...`
   그다음 `build_emd_assets.py emd_8pct.geojson sido_from_emd.geojson <목록.txt> assets/maps`, `build_search_index.py`.
+
+## v0.11: 해외 경계 맞추기
+- 나라 모양도 지역 경계에서 만든다: `npx mapshaper members.geojson -dissolve adm0 -o countries.geojson` 후
+  world_kor_4pct.geojson의 나라 모양을 바꿔 `data/boundaries/world_from_adm1.geojson`(없는 3곳은 원래 모양).
+  world.json, split, split3, adm2는 모두 이 파일을 좌표 틀로 쓴다.
+- 2단계(geoBoundaries)는 `build_adm2_assets.py simple.geojson ...`: 바깥 지역 밖은 잘라 내고 빈 곳은 가까운 안쪽 지역에 붙여
+  세 단계 경계가 정확히 겹친다.
