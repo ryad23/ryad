@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'code_moves.dart';
+
 /// 지역에 넣은 사진을 기기에 저장한다.
 ///
 /// 키는 VisitStore와 같은 `Region.key` 형식(`korea:11`, `world:JPN`).
@@ -45,6 +47,17 @@ class PhotoStore extends ChangeNotifier {
     final raw = prefs.getString(_prefsKey);
     final files = raw == null ? <String, String>{} : (jsonDecode(raw) as Map<String, dynamic>).cast<String, String>();
     files.removeWhere((_, f) => !File('${dir.path}/$f').existsSync());
+    // 자료를 바로잡아 코드가 바뀐 지역은 사진도 새 코드로 옮긴다.
+    final moves = await CodeMoves.load();
+    var moved = false;
+    for (final k in files.keys.toList()) {
+      final n = CodeMoves.moved(moves, k);
+      if (n == null) continue;
+      final f = files.remove(k)!;
+      files.putIfAbsent(n, () => f);
+      moved = true;
+    }
+    if (moved) await prefs.setString(_prefsKey, jsonEncode(files));
     return PhotoStore._(prefs, dir, files);
   }
 

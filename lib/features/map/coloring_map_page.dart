@@ -376,7 +376,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       ...?_photos?.keys,
     }.where((k) => k.startsWith(prefix)).map((k) => k.substring(prefix.length));
     for (final c in codes) {
-      if (c.startsWith('H') || c.startsWith('L')) {
+      if (widget.scope == RegionScope.korea && (c.startsWith('H') || c.startsWith('L'))) {
         if (c.length < 6) continue;
         sgg.add(c.substring(1, 6));
         sido.add(c.substring(1, 3));

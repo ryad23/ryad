@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'code_moves.dart';
+
 /// 방문(색칠)한 지역을 기기에 저장한다.
 ///
 /// 키는 `Region.key` 형식(`korea:11`, `world:JPN`)의 문자열이다.
@@ -26,7 +28,21 @@ class VisitStore extends ChangeNotifier {
     final colors = rawColors == null
         ? <String, int>{}
         : (jsonDecode(rawColors) as Map<String, dynamic>).map((k, v) => MapEntry(k, v as int));
-    return VisitStore._(prefs, codes, colors);
+    final store = VisitStore._(prefs, codes, colors);
+    // 자료를 바로잡아 코드가 바뀐 지역은 기록과 색을 새 코드로 옮긴다.
+    final moves = await CodeMoves.load();
+    var changed = false;
+    for (final k in codes.toList()) {
+      final n = CodeMoves.moved(moves, k);
+      if (n == null) continue;
+      codes.remove(k);
+      codes.add(n);
+      final c = colors.remove(k);
+      if (c != null) colors.putIfAbsent(n, () => c);
+      changed = true;
+    }
+    if (changed) await store._save();
+    return store;
   }
 
   int? colorOf(String key) => _colors[key];

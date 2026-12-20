@@ -129,3 +129,11 @@ npx mapshaper HangJeongDong_ver20261001.geojson -dissolve sgg copy-fields=sggnm,
 
 - 나라와 몇몇 지역 이름은 `name_fix.json`(코드 → 한국에서 흔히 쓰는 이름: 대만, 중국, 북한, 호주, 튀르키예 등)을
   `build_name_ko.py apply` 마지막에 덮어쓴다. world.json도 이 단계에서 고친다.
+
+## v0.18: 소속 바로잡기(감사 결과 대조)
+- 일본: `tool/fix_jpn_assignment.py jp_parents.geojson s_JPN.geojson world_from_adm1.geojson`. 시정촌 소속을 원자료 코드(N03_007 앞 두 자리)로 정하고
+  도도부현, 지방 모양은 시정촌의 합으로 다시 만든다(오사카부 43, 도쿄도 62, 오키나와 41곳, 빠졌던 작은 섬 포함).
+- 그 밖의 나라: `tool/move_regions.py`(방콕 3구, 캄보디아 트봉크뭄주, 라오스 사이솜분주, 인도네시아 북칼리만탄주, 필리핀 네그로스섬 지역).
+  자산을 처음부터 다시 만들면 두 스크립트를 다시 돌린다.
+- 코드가 바뀐 곳은 `data/boundaries/code_moves.json`(옛 → 새)과 `assets/maps/code_moves.json`. 앱이 켜질 때 저장된 기록, 색, 사진을 새 코드로 옮긴다.
+- 남은 것: 대만 롄장현(마쭈), 인도네시아 파푸아 분할, 베트남 2025년 개편, 오사카시 24개 구, 타이베이시 12개 구.

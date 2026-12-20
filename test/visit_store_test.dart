@@ -123,4 +123,16 @@ void main() {
     }
     expect(find.byKey(const Key('guide')), findsNothing);
   });
+
+  testWidgets('소속을 바로잡은 지역의 옛 기록은 새 코드로 옮긴다', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'visited_regions_v1': '["world:JPN-1-1-29","world:JPN-1-1-1"]',
+      'region_colors_v1': '{"world:JPN-1-1-29":3}',
+    });
+    final store = (await tester.runAsync(VisitStore.load))!;
+    expect(store.isVisited('world:JPN-1-1-29'), isFalse); // 교토부 안의 히라카타시(잘못된 소속)
+    expect(store.isVisited('world:JPN-1-5-39'), isTrue); // 오사카부 히라카타시
+    expect(store.colorOf('world:JPN-1-5-39'), 3);
+    expect(store.isVisited('world:JPN-1-1-1'), isTrue); // 그대로인 곳은 그대로
+  });
 }
