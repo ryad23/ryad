@@ -45,7 +45,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
             onPressed: () => Navigator.pop(context, true),
-            child: Text(photos > 0 ? '기록과 사진 삭제' : '기록 삭제'),
+            child: Text('$label 기록 ${commas(records)}건 삭제'),
           ),
         ],
       ),
@@ -206,14 +206,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const _Section('앱'),
                 _Row(
                   key: const Key('exit-once'),
-                  title: '뒤로 가기 한 번으로 앱 닫기',
-                  subtitle: prefs.exitOnce ? '뒤로 가기를 한 번 누르면 앱이 닫혀요.' : '뒤로 가기를 두 번 눌러야 앱이 닫혀요.',
+                  title: '뒤로 가기',
+                  subtitle: prefs.exitOnce ? '한 번 눌러 닫기' : '두 번 눌러 닫기',
                   onTap: () => prefs.setExitOnce(!prefs.exitOnce),
                   trailing: Switch(value: prefs.exitOnce, onChanged: prefs.setExitOnce),
                 ),
                 _Row(
                   key: const Key('guide-again'),
-                  title: '사용 안내 다시 보기',
+                  title: '사용 안내',
                   onTap: Tour.instance.start,
                   trailing: Icon(Icons.chevron_right, color: AppColors.muted),
                 ),

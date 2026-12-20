@@ -65,64 +65,54 @@ class Tour extends ChangeNotifier {
     TourStep(
       home: 0,
       target: const Key('selection-panel'),
-      title: '지역을 누르면 골라지기만 해요',
-      body: '고른 곳은 아래 판에 나와요.\n한 번 더 누르면 선택이 풀려요.',
+      title: '지도를 누르면 고르기만 해요',
+      body: '고른 곳의 이름이 아래에 나와요.\n같은 곳을 다시 누르면 선택이 풀려요.',
       before: (t) async => t.pages[RegionScope.korea]?.tourShow(code: '11110'),
     ),
     TourStep(
       home: 0,
       target: const Key('paint-button'),
-      title: '칠하기를 눌러야 기록돼요',
-      body: '색 점으로 이곳만 다른 색을 고를 수 있어요.\n지금 보이는 색은 안내용이라 저장되지 않아요.',
+      title: '종로구 칠하기를 눌러야 저장돼요',
+      body: '버튼에 저장할 곳의 이름이 적혀 있어요.\n색 점으로 이곳만 다른 색을 고를 수 있어요.',
       before: (t) async => t._demo(fill: {'korea:11110'}),
     ),
     const TourStep(
       home: 0,
       target: Key('photo-button'),
       title: '사진으로도 남길 수 있어요',
-      body: '사진이 지역 모양에 맞춰 지도에 들어가요.\n작은 사진을 누르면 크게 볼 수 있어요.',
+      body: '사진이 지역 모양에 맞춰 지도에 들어가요.\n판의 작은 사진을 누르면 크게 보여요.',
     ),
     TourStep(
       home: 0,
       target: const Key('zoom-controls'),
       title: '확대하면 읍면동이 보여요',
-      body: '읍이나 면을 고르면 그 안의 리를\n목록에서 골라 한 번에 저장해요.',
+      body: '읍이나 면을 고른 뒤\n다녀온 리를 목록에서 한 번에 저장해요.',
       before: (t) async {
         t._demo();
         await t.pages[RegionScope.korea]?.tourShow(code: 'H1111053000');
       },
     ),
-    const TourStep(
-      home: 0,
-      target: Key('region-find'),
-      title: '동네 이름으로 찾아 바로 가요',
-      body: '사직동, 해운대처럼 이름 일부만 써도 돼요.\n바뀌기 전 옛 이름으로도 찾아요.',
-    ),
-    const TourStep(
-      home: 0,
-      target: Key('visit-list'),
-      title: '다녀온 곳을 모아 봐요',
-      body: '단계별로 나눠 볼 수 있어요.\n시도를 골라 몇 곳 다녀왔는지 봐요.',
-    ),
+    const TourStep(home: 0, target: Key('region-find'), title: '지역 찾기', body: '사직동, 해운대처럼 이름 일부만 써도 돼요.'),
+    const TourStep(home: 0, target: Key('visit-list'), title: '다녀온 곳', body: '시군구, 읍면동별로 모아 보고\n시도를 골라 몇 곳 다녀왔는지 봐요.'),
     const TourStep(
       home: 0,
       target: Key('share-map'),
-      title: '지도를 그림으로 공유해요',
-      body: '보고 싶은 만큼 확대한 뒤 누르면\n제목과 방문 수가 함께 들어가요.',
+      title: '지도 공유',
+      body: '공유할 범위를 지도에서 맞춘 뒤 누르세요.\n보내기 전에 사진과 방문 수를 고를 수 있어요.',
     ),
     // 해외
     TourStep(
       home: 1,
       target: const Key('layer-tabs'),
-      title: '해외는 나라, 지역, 세부로 나눠요',
-      body: '나라 전체나 도, 현, 시 단위로 칠해요.\n세부 탭은 확대할수록 작은 곳이 나와요.',
+      title: '해외는 나라, 지역, 세부',
+      body: '세부 지역은 지도를 확대하면 나와요.',
       before: (t) async => t.pages[RegionScope.world]?.tourShow(layer: 2),
     ),
     TourStep(
       home: 1,
       target: const Key('selection-panel'),
-      title: '안쪽만 다녀온 곳은 빗금이에요',
-      body: '오사카시만 칠하면 오사카부는 빗금이에요.\n안쪽을 모두 다녀오면 꽉 찬 색이 돼요.',
+      title: '빗금은 일부만 다녀온 곳',
+      body: '오사카시만 칠하면 오사카부는 빗금이에요.\n다녀온 곳 이름은 아래에 나와요.',
       before: (t) async {
         t._demo(fill: {'world:JPN-1-5-28'}, partial: {'world:JPN-1-5'});
         await t.pages[RegionScope.world]?.tourShow(code: 'JPN-1-5');
@@ -131,24 +121,14 @@ class Tour extends ChangeNotifier {
     TourStep(
       home: 1,
       target: const Key('region-find'),
-      title: '영어나 다른 표기로도 찾아요',
-      body: '북경, Tokyo, 사이공처럼 써도\n그 도시를 찾아 바로 보여 줘요.',
+      title: '다른 이름으로 찾기',
+      body: '북경, 사이공, Tokyo로도 검색할 수 있어요.',
       before: (t) async => t._demo(),
     ),
     // 설정
-    const TourStep(
-      home: 2,
-      target: Key('accent-row'),
-      title: '기본 방문 색을 정해요',
-      body: '새로 칠하는 곳에 쓰는 색이에요.\n바꿀 때 기존 기록도 바꿀지 고를 수 있어요.',
-    ),
-    const TourStep(home: 2, target: Key('theme-0'), title: '밝은 화면과 어두운 화면', body: '휴대폰 설정을 따르거나\n밝게, 어둡게로 정해 둘 수 있어요.'),
-    const TourStep(
-      home: 2,
-      target: Key('guide-again'),
-      title: '안내는 여기서 다시 볼 수 있어요',
-      body: '사진 표시, 기록 관리, 뒤로 가기 설정도\n이 화면에서 바꿀 수 있어요.',
-    ),
+    const TourStep(home: 2, target: Key('accent-row'), title: '기본 방문 색', body: '새로 칠할 때 쓸 색이에요.\n바꾸면 기존 기록도 바꿀지 물어봐요.'),
+    const TourStep(home: 2, target: Key('theme-0'), title: '화면 모드', body: '휴대폰 설정을 따르거나\n밝게, 어둡게로 정해 둘 수 있어요.'),
+    const TourStep(home: 2, target: Key('guide-again'), title: '사용 안내', body: '이 안내는 여기서 다시 볼 수 있어요.'),
   ];
 
   TourStep get current => steps[step];
@@ -482,17 +462,34 @@ class _Bubble extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text.rich(
-                      TextSpan(
-                        children: [
+                    Row(
+                      children: [
+                        Text.rich(
                           TextSpan(
-                            text: '${index + 1}',
-                            style: TextStyle(color: AppColors.tint, fontWeight: FontWeight.w800),
+                            children: [
+                              TextSpan(
+                                text: '${index + 1}',
+                                style: TextStyle(color: AppColors.tint, fontWeight: FontWeight.w800),
+                              ),
+                              TextSpan(text: ' / $total'),
+                            ],
                           ),
-                          TextSpan(text: ' / $total'),
+                          style: TextStyle(fontSize: 13.5, color: AppColors.muted, fontWeight: FontWeight.w600),
+                        ),
+                        // 안내가 잠깐 칠해 보이는 동안에는 연습 화면임을 밝힌다.
+                        if (Tour.instance.fill.isNotEmpty || Tour.instance.partial.isNotEmpty) ...[
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              '연습 화면, 저장되지 않아요',
+                              key: const Key('tour-practice'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                            ),
+                          ),
                         ],
-                      ),
-                      style: TextStyle(fontSize: 13.5, color: AppColors.muted, fontWeight: FontWeight.w600),
+                      ],
                     ),
                     const SizedBox(height: 6),
                     Text(

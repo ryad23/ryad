@@ -254,7 +254,7 @@ void main() {
       expect(store.isVisited('korea:11110'), isFalse); // 누르기만 해서는 안 칠한다
       expect(find.textContaining(RegExp(r'^리 \d')), findsNothing); // 시군구 탭에는 리 버튼이 없다
       expect(find.byKey(const Key('sub-regions')), findsOneWidget); // 읍면동으로 들어가는 길
-      await tester.tap(find.text('칠하기'));
+      await tester.tap(find.textContaining(RegExp(r'칠하기$')));
       await tester.pump();
       expect(store.isVisited('korea:11110'), isTrue);
       expect(find.text('전국 시군구 256곳 중 1곳 방문', findRichText: true), findsOneWidget);
@@ -297,7 +297,7 @@ void main() {
     testWidgets('다녀온 곳 목록과 찾기로 시군구를 고른다', (tester) async {
       final store = await pumpKorea(tester);
       await tapRegion(tester, sgg, '11110');
-      await tester.tap(find.text('칠하기'));
+      await tester.tap(find.textContaining(RegExp(r'칠하기$')));
       await tester.pump();
       expect(store.isVisited('korea:11110'), isTrue);
 
@@ -357,7 +357,7 @@ void main() {
       await zoomAt(tester, sgg, '11110', 30);
       final emd = loadMap('assets/maps/emd/11110.json');
       await tapRegion(tester, emd, 'H1111053000'); // 사직동
-      await tester.tap(find.text('칠하기'));
+      await tester.tap(find.textContaining(RegExp(r'칠하기$')));
       await tester.pump();
       expect(store.isVisited('korea:H1111053000'), isTrue);
       expect(find.textContaining('사직동', findRichText: true), findsWidgets);
@@ -393,11 +393,11 @@ void main() {
       await tester.tap(find.byKey(const Key('ri-save')));
       await tester.pumpAndSettle();
       expect(store.isVisited('korea:L4182025021'), isTrue);
-      expect(find.text('리 선택 변경'), findsOneWidget);
+      expect(find.text('다녀온 리 수정'), findsOneWidget);
       expect(find.textContaining('리 14곳 중 1곳 방문'), findsOneWidget);
       expect(painterFill(tester, 'H4182025000').amount, lessThan(1)); // 일부만: 빗금
 
-      await tester.tap(find.text('리 선택 변경'));
+      await tester.tap(find.text('다녀온 리 수정'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('전체 선택'));
       await tester.pump();
@@ -432,7 +432,7 @@ void main() {
 
       // 나라 탭: 나라 전체를 칠한다
       await tapRegion(tester, world, 'JPN');
-      await tester.tap(find.text('칠하기'));
+      await tester.tap(find.textContaining(RegExp(r'칠하기$')));
       await tester.pump();
       expect(store.isVisited('world:JPN'), isTrue);
       await tester.tap(find.text('기록 삭제'));
@@ -454,7 +454,7 @@ void main() {
       final tochigi = kantoIn.regions.firstWhere((r) => r.name == '도치기현');
       await tapRegion(tester, kantoIn, tochigi.code);
       expect(find.textContaining('일본 간토', findRichText: true), findsWidgets);
-      await tester.tap(find.text('칠하기'));
+      await tester.tap(find.textContaining(RegExp(r'칠하기$')));
       await tester.pump();
       expect(store.isVisited('world:${tochigi.code}'), isTrue);
       // 칠한 뒤에도 칠하기가 있던 첫 자리에 기록 삭제가 오지 않는다. 다른 색도 고를 수 있다
@@ -518,6 +518,8 @@ void main() {
       expect(painterFill(tester, 'JPN').amount, inInclusiveRange(0.01, 0.99));
       await tapRegion(tester, world, 'JPN');
       expect(find.text('지역 1곳 방문'), findsOneWidget);
+      // 어느 곳을 다녀왔는지 이름이 함께 보인다.
+      expect(find.byKey(const Key('visited-names')), findsOneWidget);
       await store.toggle('world:JPN-1-1-6'); // 다음 테스트에 기록을 남기지 않는다
       await store.toggle('world:CHN-8');
     });
