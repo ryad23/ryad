@@ -95,6 +95,22 @@ void main() {
       }
     });
 
+    test('나라 안 지역 파일은 그 나라에 속하고 크게 나뉘어 있다', () {
+      final index = (jsonDecode(File('assets/maps/adm1/index.json').readAsStringSync()) as List).cast<String>();
+      expect(index, containsAll(['USA', 'JPN', 'CHN', 'FRA', 'THA', 'VNM']));
+      for (final c in index) {
+        expect(world[c], isNotNull, reason: c);
+        final m = loadMap('assets/maps/adm1/$c.json');
+        expect(m.size, world.size, reason: c); // 세계 지도와 같은 좌표 틀
+        expect(m.regions.length, inInclusiveRange(2, 90), reason: c);
+        for (final r in m.regions) {
+          expect(r.group, c);
+          expect(r.code.startsWith('$c-'), isTrue);
+        }
+      }
+      expect(loadMap('assets/maps/adm1/JPN.json').regions.map((r) => r.name), contains('간토'));
+    });
+
     test('작은 지역은 살짝 빗나가도 잡힌다', () {
       final r = world['SGP']!; // 싱가포르
       final near = r.bounds.bottomCenter + const Offset(0, 0.5);
@@ -200,6 +216,42 @@ void main() {
       await tester.pump();
       expect(store.isVisited('korea:L4182025021'), isTrue);
       expect(find.text('14곳 중 1곳 다녀왔어요'), findsOneWidget);
+    });
+
+    testWidgets('해외도 나라를 지역으로 나눠 칠한다', (tester) async {
+      final store = await VisitStore.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ColoringMapPage(
+            title: '해외',
+            scope: RegionScope.world,
+            layers: WorldMapScreen.layers,
+            store: store,
+            photos: photos,
+            prefs: prefs,
+          ),
+        ),
+      );
+      await waitFor(tester, find.byKey(const Key('coloring-map')));
+      await tapRegion(tester, world, 'JPN');
+      await tester.pump();
+      await waitFor(tester, find.byKey(const Key('detail-switch')));
+      expect(find.text('지역으로 나눠 칠하기'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('detail-switch')));
+      await tester.pump();
+      expect(prefs.isDetailed('JPN'), isTrue);
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      final jp = loadMap('assets/maps/adm1/JPN.json');
+      final kanto = jp.regions.firstWhere((r) => r.name == '간토');
+      await tapRegion(tester, jp, kanto.code);
+      expect(find.textContaining('간토', findRichText: true), findsWidgets);
+      await tester.tap(find.text('칠하기'));
+      await tester.pump();
+      expect(store.isVisited('world:${kanto.code}'), isTrue);
+      expect(find.text('일본으로 돌아가기'), findsOneWidget);
     });
 
     testWidgets('사진을 넣으면 저장되고, 다시 눌러도 안 지워진다', (tester) async {

@@ -15,7 +15,14 @@ class KoreaMapScreen extends StatelessWidget {
 
   static const layers = [
     MapLayer(label: '시도', asset: sidoAsset, unit: '시도'),
-    MapLayer(label: '시군구', asset: sggAsset, unit: '시군구', groupAsset: sidoAsset, detailAssetDir: 'assets/maps/emd'),
+    MapLayer(
+      label: '시군구',
+      asset: sggAsset,
+      unit: '시군구',
+      groupAsset: sidoAsset,
+      detailAssetDir: 'assets/maps/emd',
+      detailHint: '이 시군구만 읍면동 단위로 칠해요. 읍면은 리까지 고를 수 있어요.',
+    ),
   ];
 
   @override

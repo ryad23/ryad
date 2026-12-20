@@ -6,6 +6,7 @@ import '../../core/storage/visit_store.dart';
 import '../../core/theme/app_theme.dart';
 import '../korea_map/korea_map_screen.dart';
 import '../map/region_shape.dart';
+import '../world_map/world_map_screen.dart';
 
 /// 설정. 같은 종류의 항목은 카드 없이 줄을 맞춰 나열한다.
 class SettingsScreen extends StatefulWidget {
@@ -21,6 +22,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   PhotoStore? _photos;
   RegionMap? _sgg;
   RegionMap? _sido;
+  RegionMap? _world;
 
   @override
   void initState() {
@@ -35,6 +37,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
     RegionMap.loadAsset(KoreaMapScreen.sidoAsset).then((m) {
       if (mounted) setState(() => _sido = m);
+    });
+    RegionMap.loadAsset(WorldMapScreen.asset).then((m) {
+      if (mounted) setState(() => _world = m);
     });
   }
 
@@ -93,21 +98,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                   ),
                 ),
-                const _Section('읍면동으로 나눠 칠하는 곳'),
+                const _Section('나눠 칠하는 곳'),
                 if (detailed.isEmpty)
                   const Padding(
                     padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
                     child: Text(
-                      '아직 없어요. 국내 지도에서 시군구를 고르고 '
-                      '"읍면동으로 나눠 칠하기"를 켜면 여기에 보여요.',
+                      '아직 없어요. 지도에서 시군구나 나라를 고르고 '
+                      '"나눠 칠하기"를 켜면 여기에 보여요.',
                       style: TextStyle(fontSize: 14, color: AppColors.muted, height: 1.5),
                     ),
                   )
                 else
                   for (final code in detailed)
                     _Row(
-                      title: _sgg?.byCode(code)?.name ?? code,
-                      subtitle: _sido?.byCode(_sgg?.byCode(code)?.group ?? '')?.name,
+                      title: (int.tryParse(code) == null ? _world : _sgg)?.byCode(code)?.name ?? code,
+                      subtitle: int.tryParse(code) == null
+                          ? '해외, 지역 단위'
+                          : '${_sido?.byCode(_sgg?.byCode(code)?.group ?? '')?.name ?? '국내'}, 읍면동 단위',
                       trailing: TextButton(onPressed: () => prefs.setDetailed(code, false), child: const Text('끄기')),
                     ),
                 const _Section('기록'),
@@ -130,7 +137,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     '행정구역 경계: 통계청 SGIS 행정동 경계(공공누리 제1유형)를 vuski/admdongkor가 가공(CC BY 4.0), '
                     '2026년 10월 1일 기준\n'
                     '리 목록: 행정안전부 법정동코드\n'
-                    '나라 경계: Natural Earth(퍼블릭 도메인), 한국 기준 표기\n'
+                    '나라와 나라 안 지역 경계: Natural Earth(퍼블릭 도메인)\n'
                     '글꼴: Pretendard(SIL OFL 1.1)',
                     style: TextStyle(fontSize: 13, color: AppColors.muted, height: 1.6),
                   ),

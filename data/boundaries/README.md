@@ -57,3 +57,9 @@ npx mapshaper HangJeongDong_ver20261001.geojson -dissolve sgg copy-fields=sggnm,
   로 만든다(시·군·구별 `assets/maps/emd/<sgg>.json`, 리 색인 `assets/maps/ri.json`).
 - 리는 공개 경계(모양) 데이터가 없어 지도에는 그리지 않고, 법정동 목록으로 읍·면 아래 리를 고르게 한다.
   북한 지역 읍·면(파주 군내·진동·진서면, 철원 근동면 등 8곳)의 리는 경계가 없어 빠진다.
+
+## 해외 나라 안 지역 (assets/maps/adm1/)
+- Natural Earth `ne_10m_admin_1_states_provinces` (퍼블릭 도메인), 1단계 행정구역(주, 도, 성 등).
+- 지역이 40곳 넘게 잘게 나뉜 나라는 Natural Earth `region` 열로 묶었다(예: 일본 9개 지방, 프랑스 18개 레지옹, 이탈리아 20개 주, 영국 12개 지역). 미국은 주 그대로.
+- 주요 여행지 나라의 묶음 이름은 한국어로 바꿨다. 만드는 법은 `tool/build_adm1_assets.py` 맨 위 설명 참고(mapshaper 10% 단순화).
+- 파일마다 세계 지도(world.json)와 같은 좌표 틀을 쓴다. 지역 코드는 `<ADM0_A3>-<번호>`, 저장 키는 `world:<코드>`.

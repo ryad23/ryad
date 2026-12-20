@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,7 +18,15 @@ import 'ri_index.dart';
 
 /// 지도 한 단계(시도, 시군구, 나라).
 class MapLayer {
-  const MapLayer({required this.label, required this.asset, required this.unit, this.groupAsset, this.detailAssetDir});
+  const MapLayer({
+    required this.label,
+    required this.asset,
+    required this.unit,
+    this.groupAsset,
+    this.detailAssetDir,
+    this.detailUnit = '읍면동',
+    this.detailHint = '',
+  });
 
   /// 전환 버튼에 쓰는 이름.
   final String label;
@@ -30,6 +40,12 @@ class MapLayer {
 
   /// 지역마다 읍면동으로 나눠 칠할 수 있으면, 그 자산 폴더(파일 이름은 지역 코드).
   final String? detailAssetDir;
+
+  /// 나눈 지역을 부르는 이름(예: "읍면동", "지역").
+  final String detailUnit;
+
+  /// "나눠 칠하기" 스위치 아래 설명.
+  final String detailHint;
 }
 
 /// 색칠지도 화면.
@@ -79,6 +95,10 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
   RiIndex? _ri;
   final _maps = <String, RegionMap>{};
 
+  /// 나눠 칠할 수 있는 지역 코드 목록(자산 폴더의 index.json). 없으면 모든 지역.
+  Set<String>? _detailIndex;
+  final _indexTried = <String>{};
+
   MapPrefs get _prefs => widget.prefs ?? MapPrefs.current;
 
   @override
@@ -126,6 +146,16 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
 
   Future<void> _loadLayer() async {
     final l = _l;
+    if (l.detailAssetDir != null && !_indexTried.contains(l.detailAssetDir)) {
+      _indexTried.add(l.detailAssetDir!);
+      // 지도 읽기를 막지 않도록 따로 읽는다.
+      rootBundle
+          .loadString('${l.detailAssetDir}/index.json')
+          .then((raw) {
+            if (mounted) setState(() => _detailIndex = (jsonDecode(raw) as List).cast<String>().toSet());
+          })
+          .catchError((Object _) {}); // 목록이 없으면 모든 지역을 나눌 수 있다고 본다
+    }
     final assets = [
       l.asset,
       ?l.groupAsset,
@@ -168,6 +198,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
         }
       } else if (c.length == 5 && int.tryParse(c) != null) {
         sido.add(c.substring(0, 2));
+      } else if (widget.scope == RegionScope.world && c.contains('-')) {
+        sgg.add(c.substring(0, c.indexOf('-'))); // 나라 안 지역 → 나라
       }
     }
     return (sido: sido, sgg: sgg, riPerEmd: riPerEmd);
@@ -182,6 +214,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
       amount = 0;
     } else if (widget.store.isVisited(key)) {
       amount = 1;
+    } else if (widget.scope == RegionScope.world) {
+      if (t.sgg.contains(code)) amount = 0.4;
     } else if (widget.scope == RegionScope.korea) {
       if (code.length == 2 && t.sido.contains(code)) amount = 0.4;
       if (code.length == 5 && t.sgg.contains(code)) amount = 0.4;
@@ -201,6 +235,10 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
     for (final k in {...widget.store.visitedKeys, ...?_photos?.keys}) {
       if (!k.startsWith(prefix)) continue;
       final c = k.substring(prefix.length);
+      if (widget.scope == RegionScope.world) {
+        if (c.startsWith('$code-')) inside.add(c);
+        continue;
+      }
       final detail = c.startsWith('H') || c.startsWith('L');
       if (code.length == 2) {
         final sgg = detail ? (c.length >= 6 ? c.substring(1, 6) : null) : (c.length == 5 ? c : null);
@@ -390,7 +428,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
 
   Widget _regionCard(RegionShape sel, RegionFill f, PhotoStore? photos) {
     final key = _key(sel.code);
-    final isEmd = sel.code.startsWith('H');
+    // 나눠 칠하는 안쪽 지역(읍면동, 나라 안 지역)인지: 바탕 지도에 없는 코드다.
+    final isEmd = _map?.byCode(sel.code) == null;
     final parent = isEmd && sel.group != null ? _map?.byCode(sel.group!) : null;
     final groupCode = isEmd ? parent?.group : sel.group;
     final groupName = groupCode == null ? null : _groups?.byCode(groupCode)?.name;
@@ -398,14 +437,14 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
     final ris = isEmd ? (_ri?.risOf(sel.code) ?? const <Ri>[]) : const <Ri>[];
     final riDone = ris.where((r) => widget.store.isVisited(_key(r.code))).length;
     final visited = widget.store.isVisited(key);
-    final canDetail = _l.detailAssetDir != null && !isEmd;
+    final canDetail = _l.detailAssetDir != null && !isEmd && (_detailIndex?.contains(sel.code) ?? true);
     final inside = visited || isEmd ? 0 : _insideCount(sel.code);
     final status = visited
         ? '다녀왔어요'
         : riDone > 0
         ? '리 ${ris.length}곳 중 $riDone곳 다녀왔어요'
         : inside > 0
-        ? '안쪽 ${sel.code.length == 2 ? '시군구' : '읍면동'} $inside곳을 다녀왔어요'
+        ? '안쪽 ${widget.scope == RegionScope.korea && sel.code.length == 2 ? '시군구' : _l.detailUnit} $inside곳을 다녀왔어요'
         : '아직 안 가 봤어요';
     return _RegionCard(
       title: sel.name,
@@ -418,6 +457,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> {
       hasPhoto: photos?.hasPhoto(key) ?? false,
       canPhoto: photos != null,
       detailed: canDetail ? _prefs.isDetailed(sel.code) : null,
+      detailTitle: '${withRo(_l.detailUnit)} 나눠 칠하기',
+      detailHint: _l.detailHint,
       riLabel: ris.isEmpty ? null : '리 고르기',
       backLabel: parent == null ? null : '${withRo(parent.name)} 돌아가기',
       onColor: () => widget.store.toggle(key),
@@ -597,6 +638,8 @@ class _RegionCard extends StatelessWidget {
     required this.hasPhoto,
     required this.canPhoto,
     required this.detailed,
+    required this.detailTitle,
+    required this.detailHint,
     required this.riLabel,
     required this.backLabel,
     required this.onColor,
@@ -621,6 +664,8 @@ class _RegionCard extends StatelessWidget {
 
   /// null이면 나누기 설정을 보이지 않는다.
   final bool? detailed;
+  final String detailTitle;
+  final String detailHint;
   final String? riLabel;
   final String? backLabel;
   final VoidCallback onColor;
@@ -739,15 +784,16 @@ class _RegionCard extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(0, 6, 4, 0),
                     child: Row(
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('읍면동으로 나눠 칠하기', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
-                              Text(
-                                '이 시군구만 읍면동 단위로 칠해요. 읍면은 리까지 고를 수 있어요.',
-                                style: TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.35),
-                              ),
+                              Text(detailTitle, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                              if (detailHint.isNotEmpty)
+                                Text(
+                                  detailHint,
+                                  style: const TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.35),
+                                ),
                             ],
                           ),
                         ),

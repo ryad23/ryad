@@ -4,7 +4,7 @@ import '../../core/models/region.dart';
 import '../../core/storage/visit_store.dart';
 import '../map/coloring_map_page.dart';
 
-/// 해외 색칠지도: 나라를 탭해 칠하고 사진을 넣는다.
+/// 해외 색칠지도: 나라 단위로 칠하고, 원하는 나라는 주나 도처럼 큰 지역으로 나눠 칠한다.
 class WorldMapScreen extends StatelessWidget {
   const WorldMapScreen({super.key, required this.store});
 
@@ -12,11 +12,18 @@ class WorldMapScreen extends StatelessWidget {
 
   static const asset = 'assets/maps/world.json';
 
+  static const layers = [
+    MapLayer(
+      label: '나라',
+      asset: asset,
+      unit: '나라',
+      detailAssetDir: 'assets/maps/adm1',
+      detailUnit: '지역',
+      detailHint: '이 나라만 주나 도처럼 큰 지역 단위로 칠해요.',
+    ),
+  ];
+
   @override
-  Widget build(BuildContext context) => ColoringMapPage(
-    title: '해외 여행',
-    scope: RegionScope.world,
-    layers: const [MapLayer(label: '나라', asset: asset, unit: '나라')],
-    store: store,
-  );
+  Widget build(BuildContext context) =>
+      ColoringMapPage(title: '해외 여행', scope: RegionScope.world, layers: layers, store: store);
 }
