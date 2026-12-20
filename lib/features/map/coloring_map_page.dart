@@ -2121,7 +2121,7 @@ class _Chip extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: filled ? Colors.white : (danger ? AppColors.danger : AppColors.ink),
+                  color: filled ? AppColors.onTint : (danger ? AppColors.danger : AppColors.ink),
                 ),
               ),
             ),

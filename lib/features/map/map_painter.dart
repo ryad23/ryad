@@ -16,6 +16,7 @@ class MapColors {
   Color get edge => AppColors.landEdge;
   Color get groupEdge => AppColors.groupEdge;
   Color get selected => AppColors.highlight;
+  Color get selectedHalo => AppColors.card; // 고른 테두리 바깥 밝은 선, 이름표 글자
   Color get text => AppColors.ink;
   Color get halo => AppColors.land;
 
@@ -220,9 +221,10 @@ class MapPainter extends CustomPainter {
 
     final sel = selected;
     if (sel != null) {
+      // 밝은 선 위에 짙은 선을 겹쳐, 어떤 색 위에서도 고른 곳 테두리가 또렷하다.
       edge
-        ..color = colors.edge
-        ..strokeWidth = 5 / k;
+        ..color = colors.selectedHalo
+        ..strokeWidth = 6 / k;
       canvas.drawPath(sel.path, edge);
       edge
         ..color = colors.selected
@@ -315,15 +317,22 @@ class MapPainter extends CustomPainter {
       }
       return;
     }
+    // 고른 곳 이름표를 먼저 둔다.
+    final picked = selected;
+    if (picked != null) {
+      _label(canvas, k, picked, placed, size: 12.5, weight: FontWeight.w700, kind: _kind(picked.code), force: true);
+    }
     // 나눠 칠하는 곳은 읍면동 이름을 먼저(자리가 날 때만)
     for (final r in map.regions) {
       if (!_shown(r) || _d(r.code) == null) continue;
       for (final e in _leaves(r).toList()..sort((a, b) => b.room.compareTo(a.room))) {
-        if (_shown(e)) _label(canvas, k, e, placed, size: 11, weight: FontWeight.w500, kind: _kind(e.code));
+        if (_shown(e) && e.code != picked?.code) {
+          _label(canvas, k, e, placed, size: 11, weight: FontWeight.w500, kind: _kind(e.code));
+        }
       }
     }
     for (final r in _byRoom(map)) {
-      if (!_shown(r) || _d(r.code) != null) continue; // 읍면동 이름을 대신 쓴다
+      if (!_shown(r) || _d(r.code) != null || r.code == picked?.code) continue; // 읍면동 이름을 대신 쓴다
       _label(canvas, k, r, placed, size: 12.5, weight: FontWeight.w600, kind: _kind(r.code));
     }
   }
@@ -417,20 +426,31 @@ class MapPainter extends CustomPainter {
     final side = _side(r.bounds) * k;
     // 글자 두 자도 못 들어갈 만큼 좁으면 글자 크기를 재지 않고 넘어간다.
     if (!force && (loose ? side < size * textScale * 2 : room * 4.2 < size * textScale * 2)) return false;
-    final (fg, halo) = _text(r.name, size * textScale, weight, kind);
+    // 고른 곳 이름은 짙은 이름표에 밝은 글자로 써서 어떤 색 위에서도 바로 보이게 한다.
+    final boxed = force;
+    final (fg, halo) = _text(r.name, size * textScale, weight, boxed ? 3 : kind);
     final w = fg.width, h = fg.height;
     // 이름 위치 둘레 여유(room)가 글자보다 충분히 커야 이름을 쓴다.
     if (!force && !loose && (room * 4.2 < w || room * 2 < h)) return false;
     if (!force && loose && side < w * 0.9 && room * 4.2 < w) return false;
     final c = r.label * k; // 화면 단위 좌표(겹침 검사용)
-    final rect = Rect.fromCenter(center: c, width: w + 6, height: h + 2);
+    final rect = Rect.fromCenter(center: c, width: w + (boxed ? 18 : 6), height: h + (boxed ? 10 : 2));
     if (placed.any((p) => p.overlaps(rect))) return false;
     placed.add(rect);
     canvas.save();
     canvas.translate(r.label.dx, r.label.dy);
     canvas.scale(1 / k);
     final o = Offset(-w / 2, -h / 2);
-    halo.paint(canvas, o);
+    if (boxed) {
+      final box = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset.zero, width: w + 14, height: h + 8),
+        const Radius.circular(4),
+      );
+      canvas.drawRRect(box.inflate(1.5), Paint()..color = colors.selectedHalo);
+      canvas.drawRRect(box, Paint()..color = colors.selected);
+    } else {
+      halo.paint(canvas, o);
+    }
     fg.paint(canvas, o);
     canvas.restore();
     return true;
@@ -438,9 +458,14 @@ class MapPainter extends CustomPainter {
 
   (TextPainter, TextPainter) _text(String s, double size, FontWeight weight, int kind) {
     // 색칠한 곳은 밝은 색이 많아 흰 글자가 묻힌다. 짙은 글자에 흰 테두리를 쓴다(사진 위만 흰 글자).
-    final fgColor = kind == 2 ? Colors.white : (kind == 1 ? const Color(0xFF121212) : colors.text);
+    final fgColor = kind == 3
+        ? colors.selectedHalo
+        : kind == 2
+        ? Colors.white
+        : (kind == 1 ? const Color(0xFF121212) : colors.text);
     final haloColor = switch (kind) {
       0 => colors.halo,
+      3 => Colors.transparent,
       1 => Colors.white.withValues(alpha: 0.9),
       _ => Colors.black.withValues(alpha: 0.75),
     };
