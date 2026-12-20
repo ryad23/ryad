@@ -63,3 +63,11 @@ npx mapshaper HangJeongDong_ver20261001.geojson -dissolve sgg copy-fields=sggnm,
 - 지역이 40곳 넘게 잘게 나뉜 나라는 Natural Earth `region` 열로 묶었다(예: 일본 9개 지방, 프랑스 18개 레지옹, 이탈리아 20개 주, 영국 12개 지역). 미국은 주 그대로.
 - 주요 여행지 나라의 묶음 이름은 한국어로 바꿨다. 만드는 법은 `tool/build_adm1_assets.py` 맨 위 설명 참고(mapshaper 10% 단순화).
 - 파일마다 세계 지도(world.json)와 같은 좌표 틀을 쓴다. 지역 코드는 `<ADM0_A3>-<번호>`, 저장 키는 `world:<코드>`.
+
+## v0.8 변경 (점검 보고서 반영)
+- 세계 지도: Miller 도법(`--proj miller`), 남극(ATA) 제외(`--drop ATA`), 좌표 소수 3자리(`--digits 3`)로 바티칸, 투발루 같은 아주 작은 나라도 넓이가 0이 되지 않게 함.
+- 나라 안 지역 코드는 `data/boundaries/adm1_ids.json`(묶음 키 → 코드)에 고정한다. split 때 이 파일을 먼저 읽어 같은 지역은 같은 코드를 받으므로, 다시 만들어도 저장된 기록이 다른 지역으로 옮겨가지 않는다.
+- 한국(KOR)은 국내 탭이 따로 있어 해외 탭에서 나누지 않는다. 남극도 나누지 않는다.
+- 이름이 없는 'MEX+99?' 같은 곳은 '부속 섬', 한 나라 안 같은 이름은 '산시성 (Shaanxi)'처럼 구별한다. `adm1/index.json`은 `{나라코드: 지역 수}`.
+- 지역 찾기 색인: `python3 tool/build_search_index.py assets/maps grouped.geojson`
+  (`search_korea.json`, `search_world.json`). 묶인 지역의 원래 이름(오사카부 등)은 별칭으로 들어간다. 세계나 해외 지역 자산을 다시 만든 뒤에 꼭 다시 돌린다.

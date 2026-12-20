@@ -16,10 +16,10 @@ class WorldMapScreen extends StatelessWidget {
     MapLayer(
       label: '나라',
       asset: asset,
-      unit: '나라',
+      unit: '나라와 지역',
       detailAssetDir: 'assets/maps/adm1',
       detailUnit: '지역',
-      detailHint: '이 나라만 주나 도처럼 큰 지역 단위로 칠해요.',
+      detailHint: '{name} {n}개 지역으로 나눠 칠해요.',
     ),
   ];
 

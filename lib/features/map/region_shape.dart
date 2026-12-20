@@ -55,6 +55,20 @@ class RegionMap {
       if (!r.bounds.contains(p) || !r.path.contains(p)) continue;
       if (best == null || _area(r.bounds) < _area(best.bounds)) best = r;
     }
+    if (tolerance > 0 && best != null) {
+      // 큰 지역에 둘러싸인 아주 작은 지역(이탈리아 안의 바티칸 등)은 가까이 누르면 작은 쪽을 고른다.
+      // 둘러싸인 경우만 보므로, 이웃한 작은 지역(종로구 옆 중구)이 누른 곳을 가로채지 않는다.
+      final near = tolerance / 2;
+      final outer = best.bounds;
+      RegionShape? tiny;
+      for (final r in regions) {
+        final side = r.bounds.width > r.bounds.height ? r.bounds.width : r.bounds.height;
+        if (side >= near || _distToRect(p, r.bounds) > near) continue;
+        if (!outer.contains(r.bounds.topLeft) || !outer.contains(r.bounds.bottomRight)) continue;
+        if (tiny == null || _area(r.bounds) < _area(tiny.bounds)) tiny = r;
+      }
+      if (tiny != null) return tiny;
+    }
     if (best != null || tolerance <= 0) return best;
     // 바다를 눌렀을 때: 가까운 지역 중 가장 작은 곳(섬·작은 나라)을 고른다.
     for (final r in regions) {

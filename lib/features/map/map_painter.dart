@@ -135,6 +135,19 @@ class MapPainter extends CustomPainter {
       canvas.drawPath(g.path, edge);
     }
 
+    // 화면에서 몇 픽셀도 안 되는 섬나라, 작은 나라(바티칸, 투발루 등)는 점으로 보여 준다.
+    for (final r in map.regions) {
+      if (_isTiny(r, k)) {
+        final f = fillOf(r.code);
+        fill.color = f.photo != null ? colors.accent : colors.fill(f.amount);
+        canvas.drawCircle(r.bounds.center, 4 / k, fill);
+        edge
+          ..color = colors.groupEdge
+          ..strokeWidth = 1 / k;
+        canvas.drawCircle(r.bounds.center, 4 / k, edge);
+      }
+    }
+
     final sel = selected;
     if (sel != null) {
       edge
@@ -145,11 +158,15 @@ class MapPainter extends CustomPainter {
         ..color = colors.selected
         ..strokeWidth = 2.6 / k;
       canvas.drawPath(sel.path, edge);
+      if (_isTiny(sel, k)) canvas.drawCircle(sel.bounds.center, 7 / k, edge);
     }
 
     _drawLabels(canvas, k);
     canvas.restore();
   }
+
+  bool _isTiny(RegionShape r, double k) =>
+      (r.bounds.width > r.bounds.height ? r.bounds.width : r.bounds.height) * k < 6;
 
   void _fillRegion(Canvas canvas, RegionShape r, RegionFill f, Paint fill) {
     if (f.photo != null) {
@@ -176,8 +193,17 @@ class MapPainter extends CustomPainter {
     final placed = <Rect>[];
     // 많이 축소했을 때(시군구 지도) 시도 이름만 크게 쓴다.
     if (groups != null && zoom.value < 2.2) {
+      // 고른 곳과 다녀온 시군구 이름을 먼저, 남는 자리에 시도 이름.
+      final sel = selected;
+      if (sel != null && map.byCode(sel.code) != null) {
+        _label(canvas, k, sel, placed, size: 12, weight: FontWeight.w700, kind: _kind(sel.code), force: true);
+      }
+      for (final r in [...map.regions]..sort((a, b) => b.room.compareTo(a.room))) {
+        if (r.code == sel?.code || _kind(r.code) == 0) continue;
+        _label(canvas, k, r, placed, size: 11.5, weight: FontWeight.w600, kind: _kind(r.code));
+      }
       for (final g in groups!.regions) {
-        _label(canvas, k, g, placed, size: 13, weight: FontWeight.w700, kind: 0, force: true);
+        _label(canvas, k, g, placed, size: 13, weight: FontWeight.w700, kind: 0);
       }
       return;
     }
@@ -229,13 +255,15 @@ class MapPainter extends CustomPainter {
   }
 
   (TextPainter, TextPainter) _text(String s, double size, FontWeight weight, int kind) {
-    final fgColor = kind == 0 ? colors.text : Colors.white;
+    // 색칠한 곳은 밝은 색이 많아 흰 글자가 묻힌다. 짙은 글자에 흰 테두리를 쓴다(사진 위만 흰 글자).
+    final fgColor = kind == 2 ? Colors.white : (kind == 1 ? const Color(0xFF121212) : colors.text);
     final haloColor = switch (kind) {
       0 => colors.halo,
-      1 => Color.alphaBlend(Colors.black.withValues(alpha: 0.3), colors.accent),
+      1 => Colors.white.withValues(alpha: 0.9),
       _ => Colors.black.withValues(alpha: 0.75),
     };
     final key = '$s|$size|${weight.value}|$fontFamily|${fgColor.toARGB32()}|${haloColor.toARGB32()}';
+    if (_textCache.length > 3000) _textCache.clear(); // 글자 배율이 바뀌어도 끝없이 늘지 않게
     return _textCache.putIfAbsent(key, () {
       TextPainter make(TextStyle st) => TextPainter(
         text: TextSpan(text: s, style: st),

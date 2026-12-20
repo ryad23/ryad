@@ -15,15 +15,15 @@ abstract final class AppColors {
   static const paper = Color(0xFFF2F2F7); // 화면 바탕 (systemGroupedBackground)
   static const card = Color(0xFFFFFFFF); // 판
   static const ink = Color(0xFF1C1C1E); // 글자 (label)
-  static const muted = Color(0xFF8A8A8E); // 보조 글자 (secondaryLabel)
+  static const muted = Color(0xFF62626A); // 보조 글자 (흰 바탕 대비 6:1)
   static const line = Color(0xFFE5E5EA); // 구분선 (systemGray5)
   static const sea = Color(0xFFB5DAF5); // 바다
   static const land = Color(0xFFF7F5F0); // 안 가 본 땅
   static const landEdge = Color(0xFFC9C5BD); // 땅 사이 경계
   static const groupEdge = Color(0xFF8E8A82); // 상위 경계(시도)
   static const highlight = Color(0xFF1C1C1E); // 선택 테두리
-  static const danger = Color(0xFFFF3B30); // 지우기 (systemRed)
-  static const tint = Color(0xFF007AFF); // 버튼, 선택 (systemBlue)
+  static const danger = Color(0xFFD70015); // 지우기 (systemRed 고대비, 흰 바탕 5.4:1)
+  static const tint = Color(0xFF0062CC); // 버튼, 선택 (systemBlue를 진하게, 흰 글자 대비 5.8:1)
 
   static const accents = [
     AccentOption('주황', Color(0xFFFF9500)),

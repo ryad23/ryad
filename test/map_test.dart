@@ -98,14 +98,29 @@ void main() {
       }
     });
 
+    test('세계 지도는 남극을 빼고, 바티칸처럼 둘러싸인 작은 나라도 누를 수 있다', () {
+      expect(world['ATA'], isNull);
+      expect(world.regions.length, 249);
+      final vat = world['VAT']!;
+      final tol = vat.bounds.longestSide * 3;
+      expect(world.hitTest(vat.bounds.center + Offset(tol / 3, 0), tolerance: tol)?.code, 'VAT');
+      // 이웃한 작은 지역은 누른 곳을 가로채지 않는다
+      final jongno = sgg['11110']!;
+      expect(sgg.hitTest(insidePoint(jongno), tolerance: sgg['11140']!.bounds.longestSide * 3)?.code, '11110');
+    });
+
     test('나라 안 지역 파일은 그 나라에 속하고 크게 나뉘어 있다', () {
-      final index = (jsonDecode(File('assets/maps/adm1/index.json').readAsStringSync()) as List).cast<String>();
+      final counts = (jsonDecode(File('assets/maps/adm1/index.json').readAsStringSync()) as Map).cast<String, int>();
+      final index = counts.keys.toList();
       expect(index, containsAll(['USA', 'JPN', 'CHN', 'FRA', 'THA', 'VNM']));
+      expect(index, isNot(contains('KOR'))); // 국내 탭이 따로 있어서 나누지 않는다
       for (final c in index) {
         expect(world[c], isNotNull, reason: c);
         final m = loadMap('assets/maps/adm1/$c.json');
         expect(m.size, world.size, reason: c); // 세계 지도와 같은 좌표 틀
         expect(m.regions.length, inInclusiveRange(2, 90), reason: c);
+        expect(m.regions.length, counts[c], reason: c);
+        expect(m.regions.map((r) => r.name).toSet().length, m.regions.length, reason: '$c 이름 중복');
         for (final r in m.regions) {
           expect(r.group, c);
           expect(r.code.startsWith('$c-'), isTrue);
@@ -157,13 +172,13 @@ void main() {
 
     testWidgets('시도를 누르면 고르기만 하고, 칠하기 버튼으로 칠해 저장한다', (tester) async {
       final store = await pumpKorea(tester);
-      expect(find.text('다녀온 시도를 골라 칠해 보세요', findRichText: true), findsOneWidget);
+      expect(find.text('지도에서 시도를 골라 칠해 보세요', findRichText: true), findsOneWidget);
       await tapRegion(tester, sido, '11');
       expect(store.isVisited('korea:11'), isFalse); // 누르기만 해서는 안 칠한다
       await tester.tap(find.text('칠하기'));
       await tester.pump();
       expect(store.isVisited('korea:11'), isTrue);
-      expect(find.text('시도 16곳 중 1곳 다녀왔어요', findRichText: true), findsOneWidget);
+      expect(find.text('시도 16곳 중 1곳을 다녀왔어요', findRichText: true), findsOneWidget);
       expect(find.text('서울특별시', findRichText: true), findsWidgets); // 선택 패널
       final reopened = await tester.runAsync(VisitStore.load);
       expect(reopened!.isVisited('korea:11'), isTrue);
@@ -173,7 +188,7 @@ void main() {
       final store = await pumpKorea(tester);
       await tester.tap(find.text('시군구'));
       await tester.pump();
-      await waitFor(tester, find.text('다녀온 시군구를 골라 칠해 보세요', findRichText: true));
+      await waitFor(tester, find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true));
       await tapRegion(tester, sgg, '11110');
       await tester.tap(find.text('칠하기'));
       await tester.pump();
@@ -187,7 +202,7 @@ void main() {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
-      expect(find.text('다녀온 곳 1곳'), findsOneWidget);
+      expect(find.text('국내 방문 기록 1건'), findsOneWidget);
       await tester.tap(find.text('종로구').last);
       for (var i = 0; i < 30; i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
@@ -195,13 +210,31 @@ void main() {
       }
       expect(find.byKey(const Key('selection-panel')), findsOneWidget);
       expect(find.textContaining('종로구', findRichText: true), findsWidgets);
-      expect(find.textContaining('종로구', findRichText: true), findsWidgets);
+
+      // 지역 찾기: 이름을 치고 누르면 그곳으로 간다
+      await tester.tap(find.byKey(const Key('region-find')));
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.enterText(find.byKey(const Key('region-search')), '강남구');
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.tap(find.text('강남구').last);
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byKey(const Key('region-search')), findsNothing);
+      expect(find.textContaining('강남구', findRichText: true), findsWidgets);
     });
 
     testWidgets('읍면동으로 나누면 그 안을 따로 칠한다', (tester) async {
       final store = await pumpKorea(tester);
       await tester.tap(find.text('시군구'));
-      await waitFor(tester, find.text('다녀온 시군구를 골라 칠해 보세요', findRichText: true));
+      await waitFor(tester, find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true));
       await tapRegion(tester, sgg, '11110');
       await tester.tap(find.byKey(const Key('detail-switch')));
       await tester.pump();
@@ -216,7 +249,7 @@ void main() {
       await tester.pump();
       expect(store.isVisited('korea:H1111053000'), isTrue);
       expect(find.textContaining('사직동', findRichText: true), findsWidgets);
-      expect(find.text('종로구로 돌아가기'), findsOneWidget);
+      expect(find.text('종로구 전체 보기'), findsOneWidget);
     });
 
     testWidgets('읍면에서 리를 고르면 기록된다', (tester) async {
@@ -235,7 +268,7 @@ void main() {
       await tester.tap(find.text('읍내리'));
       await tester.pump();
       expect(store.isVisited('korea:L4182025021'), isTrue);
-      expect(find.text('14곳 중 1곳 다녀왔어요'), findsOneWidget);
+      expect(find.text('14곳 중 1곳을 골랐어요'), findsOneWidget);
     });
 
     testWidgets('해외도 나라를 지역으로 나눠 칠한다', (tester) async {
@@ -256,7 +289,7 @@ void main() {
       await tapRegion(tester, world, 'JPN');
       await tester.pump();
       await waitFor(tester, find.byKey(const Key('detail-switch')));
-      expect(find.text('지역으로 나눠 칠하기'), findsOneWidget);
+      expect(find.text('지역별로 칠하기'), findsOneWidget);
       await tester.tap(find.byKey(const Key('detail-switch')));
       await tester.pump();
       expect(prefs.isDetailed('JPN'), isTrue);
@@ -271,7 +304,7 @@ void main() {
       await tester.tap(find.text('칠하기'));
       await tester.pump();
       expect(store.isVisited('world:${kanto.code}'), isTrue);
-      expect(find.text('일본으로 돌아가기'), findsOneWidget);
+      expect(find.text('일본 전체 보기'), findsOneWidget);
     });
 
     testWidgets('사진을 넣으면 저장되고, 다시 누르면 선택만 풀린다', (tester) async {
@@ -294,7 +327,7 @@ void main() {
       expect(store.isVisited('korea:11'), isTrue);
       await tapRegion(tester, sido, '11');
 
-      await tester.tap(find.text('사진 빼기'));
+      await tester.tap(find.text('사진만 빼기'));
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
       expect(photos.hasPhoto('korea:11'), isFalse);

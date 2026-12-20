@@ -97,7 +97,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   final _maps = <String, RegionMap>{};
 
   /// 나눠 칠할 수 있는 지역 코드 목록(자산 폴더의 index.json). 없으면 모든 지역.
-  Set<String>? _detailIndex;
+  Map<String, int>? _detailIndex;
   final _indexTried = <String>{};
 
   /// 지도 칸 크기(그리는 중에 알게 된다).
@@ -165,7 +165,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       rootBundle
           .loadString('${l.detailAssetDir}/index.json')
           .then((raw) {
-            if (mounted) setState(() => _detailIndex = (jsonDecode(raw) as List).cast<String>().toSet());
+            if (mounted) setState(() => _detailIndex = (jsonDecode(raw) as Map<String, dynamic>).cast<String, int>());
           })
           .catchError((Object _) {}); // 목록이 없으면 모든 지역을 나눌 수 있다고 본다
     }
@@ -303,10 +303,10 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
         context: context,
         builder: (c) => AlertDialog(
           title: Text('${r.name} 기록을 지울까요?'),
-          content: const Text('칠한 색과 넣어 둔 사진 1장을 지워요. 지운 사진은 되돌릴 수 없어요.'),
+          content: const Text('칠한 색과 앱에 넣어 둔 사진 1장을 삭제해요. 기기에 있는 원본 사진은 남아요.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('취소')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('사진까지 지우기')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('기록과 사진 삭제')),
           ],
         ),
       );
@@ -422,6 +422,12 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
         bounds = _groups?.byCode(code)?.bounds; // 시군구 지도에서 시도를 고른 경우
       }
       if (parent != null) {
+        // 찾은 곳이 나눠 칠하기를 켜지 않은 곳 안에 있으면 켜서 바로 고를 수 있게 한다.
+        if (_detailOf(parent) == null && (_detailIndex?.containsKey(parent) ?? true) && _l.detailAssetDir != null) {
+          await _prefs.setDetailed(parent, true);
+          await _loadLayer();
+          if (!mounted) return;
+        }
         final d = _detailOf(parent);
         target = (inner == null ? null : d?.byCode(inner)) ?? map.byCode(parent);
         bounds = target?.bounds;
@@ -432,13 +438,59 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     _zoomToBounds(bounds);
   }
 
-  Future<void> _openVisits() async {
+  Future<void> _openVisits({bool search = false}) async {
     final code = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      builder: (c) => _VisitSheet(load: _visits),
+      builder: (c) => _VisitSheet(
+        load: _visits,
+        search: _search,
+        scope: widget.scope == RegionScope.korea ? '국내' : '해외',
+        areaNote: _areaNote(),
+        autofocus: search,
+      ),
     );
     if (code != null) await _goTo(code);
+  }
+
+  static final _index = <String, List<List<dynamic>>>{};
+
+  /// 이름으로 지역 찾기. 안 간 곳도 모두 나온다.
+  Future<List<_Visit>> _search(String q) async {
+    q = q.trim();
+    if (q.isEmpty) return const [];
+    final asset = 'assets/maps/search_${widget.scope.name}.json';
+    final rows = _index[asset] ??= (jsonDecode(await rootBundle.loadString(asset)) as List).cast<List<dynamic>>();
+    final hits = <(int, _Visit)>[];
+    for (final r in rows) {
+      final name = r[1] as String, parent = r[2] as String;
+      final alias = r.length > 3 ? r[3] as String : '';
+      final full = '$parent $name';
+      int? rank;
+      if (name == q) {
+        rank = 0;
+      } else if (name.startsWith(q)) {
+        rank = 1;
+      } else if (name.contains(q) || alias.contains(q)) {
+        rank = 2;
+      } else if (full.contains(q)) {
+        rank = 3;
+      }
+      if (rank != null) hits.add((rank * 100 + name.length, _Visit(r[0] as String, name, parent)));
+    }
+    hits.sort((a, b) => a.$1.compareTo(b.$1));
+    return [for (final h in hits.take(80)) h.$2];
+  }
+
+  /// 목록 위 설명: 지도에서 센 곳 수(같은 시군구 안의 기록은 한 곳으로 센다).
+  String _areaNote() {
+    final map = _map;
+    if (map == null) return '';
+    final t = _touched();
+    final n = map.regions
+        .where((r) => widget.store.isVisited(_key(r.code)) || t.sgg.contains(r.code) || t.sido.contains(r.code))
+        .length;
+    return '${_l.unit} $n곳에 남긴 기록이에요.';
   }
 
   /// 다녀온 곳 목록(이름과 상위 지역).
@@ -482,7 +534,9 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
         if (c.startsWith('H')) {
           out.add(_Visit(c, emdName ?? c, '${nameOf(sgg.substring(0, 2))} ${nameOf(sgg)}'));
         } else {
-          out.add(_Visit(c, _ri?.nameOf(c) ?? c, '${nameOf(sgg)} ${emdName ?? ''}'.trim()));
+          out.add(
+            _Visit(c, _ri?.nameOf(c) ?? c, '${nameOf(sgg.substring(0, 2))} ${nameOf(sgg)} ${emdName ?? ''}'.trim()),
+          );
         }
       } else if (widget.scope == RegionScope.korea && c.length == 5) {
         out.add(_Visit(c, nameOf(c), nameOf(c.substring(0, 2))));
@@ -549,7 +603,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                       unit: _l.unit,
                       layers: widget.layers.map((l) => l.label).toList(),
                       layer: _layer,
-                      onList: _openVisits,
+                      onList: () => _openVisits(),
+                      onSearch: () => _openVisits(search: true),
                       onLayer: (i) {
                         setState(() {
                           _layer = i;
@@ -578,7 +633,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                                     if (!_placed) WidgetsBinding.instance.addPostFrameCallback((_) => _placeInitial());
                                     return Semantics(
                                       label: '${widget.title} 지도',
-                                      hint: '지역을 누르면 골라져요. 칠하기는 아래 버튼으로 해요',
+                                      hint: '지도에서 지역을 고른 뒤 칠하기를 누르세요.',
                                       child: GestureDetector(
                                         key: const Key('coloring-map'),
                                         behavior: HitTestBehavior.opaque,
@@ -636,15 +691,21 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final ris = isEmd ? (_ri?.risOf(sel.code) ?? const <Ri>[]) : const <Ri>[];
     final riDone = ris.where((r) => widget.store.isVisited(_key(r.code))).length;
     final visited = widget.store.isVisited(key);
-    final canDetail = _l.detailAssetDir != null && !isEmd && (_detailIndex?.contains(sel.code) ?? true);
+    final canDetail = _l.detailAssetDir != null && !isEmd && (_detailIndex?.containsKey(sel.code) ?? true);
     final inside = visited || isEmd ? 0 : _insideCount(sel.code);
+    // 나눌 수 있는 곳의 안쪽 지역 수(일본 9곳 등). 시도는 세지 않는다.
+    final detailTotal = widget.scope == RegionScope.korea && sel.code.length == 2
+        ? null
+        : (_detailOf(sel.code)?.regions.length ?? _detailIndex?[sel.code]);
     final status = visited
         ? '다녀왔어요'
         : riDone > 0
-        ? '리 ${ris.length}곳 중 $riDone곳 다녀왔어요'
+        ? '리 ${ris.length}곳 중 $riDone곳을 다녀왔어요'
         : inside > 0
-        ? '안쪽 ${widget.scope == RegionScope.korea && sel.code.length == 2 ? '시군구' : _l.detailUnit} $inside곳을 다녀왔어요'
-        : '아직 안 가 봤어요';
+        ? (detailTotal != null
+              ? '${_l.detailUnit} $detailTotal곳 중 $inside곳을 다녀왔어요'
+              : '안쪽 ${widget.scope == RegionScope.korea && sel.code.length == 2 ? '시군구' : _l.detailUnit} $inside곳을 다녀왔어요')
+        : '방문 기록 없음';
     return _RegionCard(
       title: sel.name,
       path: path,
@@ -656,10 +717,12 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       hasPhoto: photos?.hasPhoto(key) ?? false,
       canPhoto: photos != null,
       detailed: canDetail ? _prefs.isDetailed(sel.code) : null,
-      detailTitle: '${withRo(_l.detailUnit)} 나눠 칠하기',
-      detailHint: _l.detailHint,
+      detailTitle: '${_l.detailUnit}별로 칠하기',
+      detailHint: _l.detailHint
+          .replaceAll('{name}', withObj(sel.name))
+          .replaceAll('{n}개', detailTotal == null ? '큰' : '$detailTotal개'),
       riLabel: ris.isEmpty ? null : '리 고르기',
-      backLabel: parent == null ? null : '${withRo(parent.name)} 돌아가기',
+      backLabel: parent == null ? null : '${parent.name} 전체 보기',
       onColor: () => widget.store.toggle(key),
       onClear: () => _clear(sel),
       onPhoto: () => _pickPhoto(sel),
@@ -686,6 +749,7 @@ class _Header extends StatelessWidget {
     required this.layer,
     required this.onLayer,
     required this.onList,
+    required this.onSearch,
   });
 
   final String title;
@@ -696,6 +760,7 @@ class _Header extends StatelessWidget {
   final int layer;
   final ValueChanged<int> onLayer;
   final VoidCallback onList;
+  final VoidCallback onSearch;
 
   @override
   Widget build(BuildContext context) {
@@ -721,6 +786,12 @@ class _Header extends StatelessWidget {
                       style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.6),
                     ),
                   ),
+                  IconButton(
+                    key: const Key('region-find'),
+                    tooltip: '지역 찾기',
+                    onPressed: onSearch,
+                    icon: const Icon(Icons.search, color: AppColors.tint),
+                  ),
                   TextButton.icon(
                     key: const Key('visit-list'),
                     onPressed: onList,
@@ -734,7 +805,7 @@ class _Header extends StatelessWidget {
               Text.rich(
                 key: const Key('map-summary'),
                 visited == 0
-                    ? TextSpan(text: '다녀온 ${withObj(unit)} 골라 칠해 보세요', style: base)
+                    ? TextSpan(text: '지도에서 ${withObj(unit)} 골라 칠해 보세요', style: base)
                     : TextSpan(
                         style: base,
                         children: [
@@ -743,7 +814,7 @@ class _Header extends StatelessWidget {
                             text: '$visited곳',
                             style: TextStyle(color: accent, fontWeight: FontWeight.w700),
                           ),
-                          const TextSpan(text: ' 다녀왔어요'),
+                          const TextSpan(text: '을 다녀왔어요'),
                         ],
                       ),
               ),
@@ -980,14 +1051,13 @@ class _RegionCard extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  if (visited)
-                    _Chip(label: '지우기', onTap: onClear)
-                  else
-                    _Chip(label: '칠하기', onTap: onColor, filled: true),
+                  // 안 간 곳: 칠하기가 먼저. 다녀온 곳: 사진 동작이 먼저이고 기록 삭제는 떨어뜨려 둔다.
+                  if (!visited) _Chip(label: '칠하기', onTap: onColor, filled: true),
                   if (canPhoto) _Chip(label: hasPhoto ? '사진 바꾸기' : '사진 넣기', onTap: onPhoto),
-                  if (hasPhoto) _Chip(label: '사진 빼기', onTap: onRemovePhoto),
+                  if (hasPhoto) _Chip(label: '사진만 빼기', onTap: onRemovePhoto),
                   if (riLabel != null) _Chip(label: riLabel!, onTap: onRi),
                   if (backLabel != null) _Chip(label: backLabel!, onTap: onBack),
+                  if (visited) ...[const SizedBox(width: 12), _Chip(label: '기록 삭제', onTap: onClear, danger: true)],
                 ],
               ),
             ),
@@ -998,22 +1068,28 @@ class _RegionCard extends StatelessWidget {
                   onTap: () => onDetail(!detailed!),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(0, 6, 4, 0),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(detailTitle, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
-                              if (detailHint.isNotEmpty)
-                                Text(
-                                  detailHint,
-                                  style: const TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.35),
-                                ),
-                            ],
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                detailTitle,
+                                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            Switch(key: const Key('detail-switch'), value: detailed!, onChanged: onDetail),
+                          ],
                         ),
-                        Switch(key: const Key('detail-switch'), value: detailed!, onChanged: onDetail),
+                        if (detailHint.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 12),
+                            child: Text(
+                              detailHint,
+                              style: const TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.4),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -1029,10 +1105,11 @@ class _RegionCard extends StatelessWidget {
 
 /// 선택한 지역에 할 일. 높이 44, 모서리는 덜 둥글게.
 class _Chip extends StatelessWidget {
-  const _Chip({required this.label, required this.onTap, this.filled = false});
+  const _Chip({required this.label, required this.onTap, this.filled = false, this.danger = false});
 
   final String label;
   final VoidCallback onTap;
+  final bool danger;
   final bool filled;
 
   @override
@@ -1056,7 +1133,11 @@ class _Chip extends StatelessWidget {
             alignment: Alignment.center,
             child: Text(
               label,
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: filled ? Colors.white : AppColors.ink),
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: filled ? Colors.white : (danger ? AppColors.danger : AppColors.ink),
+              ),
             ),
           ),
         ),
@@ -1098,7 +1179,7 @@ class _RiSheet extends StatelessWidget {
                             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5),
                           ),
                           Text(
-                            done == 0 ? '다녀온 리를 골라 주세요' : '${ris.length}곳 중 $done곳 다녀왔어요',
+                            done == 0 ? '$title에서 다녀온 리를 고르세요' : '${ris.length}곳 중 $done곳을 골랐어요',
                             style: TextStyle(
                               fontSize: 13,
                               color: done > 0 ? accent : AppColors.muted,
@@ -1115,7 +1196,7 @@ class _RiSheet extends StatelessWidget {
                           if (store.isVisited(keyOf(r.code)) != all) await store.toggle(keyOf(r.code));
                         }
                       },
-                      child: Text(done < ris.length ? '모두 고르기' : '모두 풀기'),
+                      child: Text(done < ris.length ? '전체 선택' : '선택 해제'),
                     ),
                   ],
                 ),
@@ -1154,82 +1235,137 @@ class _Visit {
   final String parent;
 }
 
-/// 다녀온 곳 목록. 줄을 누르면 그 코드를 돌려주고 닫힌다.
-class _VisitSheet extends StatelessWidget {
-  const _VisitSheet({required this.load});
+/// 다녀온 곳 목록과 지역 찾기. 줄을 누르면 그 코드를 돌려주고 닫힌다.
+class _VisitSheet extends StatefulWidget {
+  const _VisitSheet({
+    required this.load,
+    required this.search,
+    required this.scope,
+    required this.areaNote,
+    this.autofocus = false,
+  });
+
+  final bool autofocus;
 
   final Future<List<_Visit>> Function() load;
+  final Future<List<_Visit>> Function(String q) search;
+  final String scope;
+  final String areaNote;
+
+  @override
+  State<_VisitSheet> createState() => _VisitSheetState();
+}
+
+class _VisitSheetState extends State<_VisitSheet> {
+  late final Future<List<_Visit>> _visits = widget.load();
+  String _q = '';
+  Future<List<_Visit>>? _found;
 
   @override
   Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.75),
-      child: FutureBuilder<List<_Visit>>(
-        future: load(),
-        builder: (context, snap) {
-          final list = snap.data;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                child: Text(
-                  list == null ? '다녀온 곳' : '다녀온 곳 ${list.length}곳',
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5),
-                ),
-              ),
-              const Divider(),
-              if (list == null)
-                const Padding(
-                  padding: EdgeInsets.all(32),
-                  child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                )
-              else if (list.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 24, 20, 32),
-                  child: Text(
-                    '아직 다녀온 곳이 없어요. 지도에서 지역을 고르고 칠하기를 누르면 여기에 모여요.',
-                    style: TextStyle(fontSize: 14.5, color: AppColors.muted, height: 1.5),
+    final searching = _q.trim().isNotEmpty;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
+        child: FutureBuilder<List<_Visit>>(
+          future: searching ? _found : _visits,
+          builder: (context, snap) {
+            final list = snap.data;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: TextField(
+                    key: const Key('region-search'),
+                    autofocus: widget.autofocus,
+                    decoration: InputDecoration(
+                      hintText: '지역 이름으로 찾기',
+                      prefixIcon: const Icon(Icons.search),
+                      filled: true,
+                      fillColor: AppColors.paper,
+                      isDense: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                    ),
+                    textInputAction: TextInputAction.search,
+                    onChanged: (v) => setState(() {
+                      _q = v;
+                      _found = widget.search(v);
+                    }),
                   ),
-                )
-              else
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: list.length,
-                    separatorBuilder: (_, _) => const Divider(indent: 20),
-                    itemBuilder: (context, i) {
-                      final v = list[i];
-                      return InkWell(
-                        onTap: () => Navigator.pop(context, v.code),
-                        child: Container(
-                          constraints: const BoxConstraints(minHeight: 56),
-                          padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(v.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                                    if (v.parent.isNotEmpty)
-                                      Text(v.parent, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-                                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        searching
+                            ? '찾은 지역${list == null ? '' : ' ${list.length}곳'}'
+                            : '${widget.scope} 방문 기록${list == null ? '' : ' ${list.length}건'}',
+                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5),
+                      ),
+                      if (!searching && (list?.isNotEmpty ?? false) && widget.areaNote.isNotEmpty)
+                        Text(widget.areaNote, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+                    ],
+                  ),
+                ),
+                const Divider(),
+                if (list == null)
+                  const Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                  )
+                else if (list.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+                    child: Text(
+                      searching
+                          ? '"${_q.trim()}"에 맞는 지역이 없어요. 띄어쓰기 없이 지역 이름 일부만 넣어 보세요.'
+                          : '아직 기록한 곳이 없어요. 위에서 지역을 찾거나 지도에서 고른 뒤 칠하기를 누르세요.',
+                      style: const TextStyle(fontSize: 14.5, color: AppColors.muted, height: 1.5),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: list.length,
+                      separatorBuilder: (_, _) => const Divider(indent: 20),
+                      itemBuilder: (context, i) {
+                        final v = list[i];
+                        return InkWell(
+                          onTap: () => Navigator.pop(context, v.code),
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 56),
+                            padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(v.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                                      if (v.parent.isNotEmpty)
+                                        Text(v.parent, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              const Icon(Icons.chevron_right, color: AppColors.muted),
-                            ],
+                                const Icon(Icons.chevron_right, color: AppColors.muted),
+                              ],
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
-                ),
-              SizedBox(height: MediaQuery.paddingOf(context).bottom + 8),
-            ],
-          );
-        },
+                SizedBox(height: MediaQuery.paddingOf(context).bottom + 8),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

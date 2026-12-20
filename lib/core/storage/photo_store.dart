@@ -90,6 +90,19 @@ class PhotoStore extends ChangeNotifier {
     await _save();
   }
 
+  /// [prefix]로 시작하는 지역의 사진 사본만 지운다. 기기 갤러리의 원본은 건드리지 않는다.
+  Future<void> clearPrefix(String prefix) async {
+    for (final k in _files.keys.where((k) => k.startsWith(prefix)).toList()) {
+      await _deleteFile(k);
+      _files.remove(k);
+      _images.remove(k)?.dispose();
+    }
+    notifyListeners();
+    await _save();
+  }
+
+  int countWithPrefix(String prefix) => _files.keys.where((k) => k.startsWith(prefix)).length;
+
   Future<void> clear() async {
     for (final k in _files.keys.toList()) {
       await _deleteFile(k);

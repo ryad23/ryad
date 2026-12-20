@@ -74,6 +74,15 @@ NO_GROUP = {'USA'}
 # 세계 지도에서 뺀 나라(남극). world.json을 만들 때의 --drop과 같아야 한다.
 DROP = {'ATA'}
 
+# 해외 탭에서 나누지 않는 나라. 대한민국은 국내 탭의 최신 행정구역으로 기록한다.
+NO_SPLIT = {'KOR'}
+
+KIND_KO = {'City': '시', 'Municipality': '시', 'Region': '주', 'County': '카운티', 'Department': '주',
+           'Captial District': '수도구', 'Capital District': '수도구', 'Province': '주', 'Oblast': '주'}
+
+# 저장 키가 바뀌지 않도록 한 번 정한 지역 코드를 고정해 둔다(grp 키 → 코드).
+IDS = os.path.join(os.path.dirname(__file__), '..', 'data', 'boundaries', 'adm1_ids.json')
+
 
 def prep(src, out):
     d = json.load(open(src, encoding='utf-8'))
@@ -88,14 +97,37 @@ def prep(src, out):
             p = f['properties']
             if a3 == 'JPN' and not p['region']:
                 p['region'] = 'Kyushu'  # 나가사키현, 사가현은 region이 비어 있다
-            own = p.get('name_ko') or p.get('name') or p['adm1_code']
+            own = p.get('name_ko') or p.get('name')
+            if not own:
+                # 이름 없이 'MEX+99?'처럼 임시 코드만 있는 곳은 Natural Earth 설명(minor island)대로 부른다.
+                own = '부속 섬' if 'minor island' in (p.get('note') or '') else p['adm1_code']
             if group and p['region']:
                 name = KO.get(a3, {}).get(p['region'], p['region'])
                 key = name
             else:
                 name, key = own, p['adm1_code']
             feats.append({'type': 'Feature', 'geometry': f['geometry'],
-                          'properties': {'grp': f'{a3}|{key}', 'gname': name, 'adm0': a3}})
+                          'properties': {'grp': f'{a3}|{key}', 'gname': name, 'adm0': a3,
+                                         'alt': p.get('name_en') or p.get('name') or '', 'kind': p.get('type_en') or '',
+                                         'member': own}})
+    # 한 나라 안에서 이름이 같은 서로 다른 지역은 영문 이름이나 종류를 덧붙여 구별한다(합치지 않는다).
+    by_name = collections.defaultdict(set)
+    for f in feats:
+        q = f['properties']
+        by_name[(q['adm0'], q['gname'])].add(q['grp'])
+    info = {f['properties']['grp']: f['properties'] for f in feats}
+    for (a3, name), grps in by_name.items():
+        if len(grps) < 2:
+            continue
+        alts = [info[g]['alt'] for g in grps]
+        use = 'alt' if len(set(alts)) == len(alts) and all(alts) else 'kind'
+        labels = [KIND_KO.get(info[g][use], info[g][use]) if use == 'kind' else info[g][use] for g in grps]
+        if len(set(labels)) != len(labels) or not all(labels):
+            labels = [str(i) for i, g in enumerate(sorted(grps), 1)]
+        for g, lab in zip(sorted(grps) if use not in ('alt', 'kind') else grps, labels):
+            for f in feats:
+                if f['properties']['grp'] == g:
+                    f['properties']['gname'] = f'{name} ({lab})'
     json.dump({'type': 'FeatureCollection', 'features': feats}, open(out, 'w', encoding='utf-8'), ensure_ascii=False)
     print(out, len(feats))
 
@@ -138,28 +170,39 @@ def split(src, world, out_dir):
         polys = [poly for poly in polys if len(poly[0]) >= 4]
         if not polys:
             continue
-        by[p['adm0']].append((p['gname'], polys))
+        by[p['adm0']].append((p['gname'], polys, p['grp']))
 
+    ids = json.load(open(IDS, encoding='utf-8')) if os.path.exists(IDS) else {}
     os.makedirs(out_dir, exist_ok=True)
-    index = []
+    index = {}
     for a3, items in sorted(by.items()):
         if len(items) < 2 or a3 in DROP:
             continue  # 지역이 하나뿐이면 나눌 필요가 없다
         items.sort(key=lambda x: x[0])
+        used = {int(ids[g].rsplit('-', 1)[1]) for _, _, g in items if g in ids}
+        nxt = max(used, default=0)
+        for _, _, g in items:
+            if g not in ids:  # 새 지역에는 이어지는 번호를 준다
+                nxt += 1
+                ids[g] = f'{a3}-{nxt}'
+        if a3 in NO_SPLIT:
+            continue
         regions = []
-        for i, (name, polys) in enumerate(items, 1):
+        for name, polys, g in items:
             biggest = max(polys, key=lambda poly: ring_area(poly[0]))
             (lx, ly), room = label_point(biggest)
             regions.append({
-                'code': f'{a3}-{i}', 'name': name, 'group': a3,
+                'code': ids[g], 'name': name, 'group': a3,
                 'label': [round(lx, 3), round(ly, 3)], 'room': round(room, 4),
                 'rings': [[v for q in ring for v in q] for poly in polys for ring in poly],
             })
         json.dump({'source': 'Natural Earth (퍼블릭 도메인)', 'width': W, 'height': H, 'regions': regions},
                   open(os.path.join(out_dir, f'{a3}.json'), 'w', encoding='utf-8'),
                   ensure_ascii=False, separators=(',', ':'))
-        index.append(a3)
+        index[a3] = len(regions)
+    # 나눠 칠할 수 있는 나라와 그 지역 수.
     json.dump(index, open(os.path.join(out_dir, 'index.json'), 'w'), separators=(',', ':'))
+    json.dump(dict(sorted(ids.items())), open(IDS, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
     print(out_dir, len(index), 'countries')
 
 

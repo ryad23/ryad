@@ -43,23 +43,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
-  Future<void> _confirmClear(int korea, int world, int photos) async {
-    final total = korea + world;
-    final parts = [if (korea > 0) '국내 $korea곳', if (world > 0) '해외 $world곳'].join(', ');
+  Future<void> _confirmClear(String prefix, String label, String other, int records, int photos) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(photos > 0 ? '기록 $total곳과 사진 $photos장을 지울까요?' : '기록 $total곳을 지울까요?'),
-        content: Text('$parts의 색칠이 모두 사라져요. 지운 기록은 되돌릴 수 없어요.'),
+        title: Text(photos > 0 ? '$label 기록 $records건과 사진 $photos장을 삭제할까요?' : '$label 기록 $records건을 삭제할까요?'),
+        content: Text('$other 기록은 그대로 남아요. 기기에 있는 원본 사진은 지워지지 않아요. 삭제한 기록은 되돌릴 수 없어요.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('취소')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('모두 지우기')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(photos > 0 ? '기록과 사진 삭제' : '기록 삭제'),
+          ),
         ],
       ),
     );
     if (ok != true) return;
-    await widget.store.clear();
-    await _photos?.clear();
+    await widget.store.clearPrefix(prefix);
+    await _photos?.clearPrefix(prefix);
+  }
+
+  Widget _clearRow(String prefix, String label, String other) {
+    final records = widget.store.countWithPrefix(prefix);
+    final photos = _photos?.countWithPrefix(prefix) ?? 0;
+    final empty = records + photos == 0;
+    return _Row(
+      title: '$label 기록 삭제',
+      subtitle: empty ? '삭제할 기록이 없어요' : (photos > 0 ? '기록 $records건, 사진 $photos장' : '기록 $records건'),
+      danger: true,
+      onTap: empty ? null : () => _confirmClear(prefix, label, other, records, photos),
+    );
   }
 
   @override
@@ -71,9 +85,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: ListenableBuilder(
           listenable: Listenable.merge([store, prefs, ?_photos]),
           builder: (context, _) {
-            final korea = store.countWithPrefix('korea:');
-            final world = store.countWithPrefix('world:');
-            final photos = _photos?.keys.length ?? 0;
             final detailed = prefs.detailed.toList()..sort();
             return ListView(
               padding: const EdgeInsets.fromLTRB(0, 12, 0, 32),
@@ -82,7 +93,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
                   child: Text('설정', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.6)),
                 ),
-                const _Section('색칠 색'),
+                const _Section('지도 색상'),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
                   child: Row(
@@ -98,13 +109,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                   ),
                 ),
-                const _Section('나눠 칠하는 곳'),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 4, 20, 0),
+                  child: Text(
+                    '사진 없는 지역의 색이 함께 바뀌어요.',
+                    style: TextStyle(fontSize: 13, color: AppColors.muted),
+                  ),
+                ),
+                const _Section('세부 지역별로 칠하는 곳'),
                 if (detailed.isEmpty)
                   const Padding(
                     padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
                     child: Text(
-                      '아직 없어요. 지도에서 시군구나 나라를 고르고 '
-                      '"나눠 칠하기"를 켜면 여기에 보여요.',
+                      '아직 없어요. 지도에서 시군구나 나라를 고른 뒤 '
+                      '세부 지역별로 칠하기를 켜면 여기에 보여요.',
                       style: TextStyle(fontSize: 14, color: AppColors.muted, height: 1.5),
                     ),
                   )
@@ -113,32 +131,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _Row(
                       title: (int.tryParse(code) == null ? _world : _sgg)?.byCode(code)?.name ?? code,
                       subtitle: int.tryParse(code) == null
-                          ? '해외, 지역 단위'
-                          : '${_sido?.byCode(_sgg?.byCode(code)?.group ?? '')?.name ?? '국내'}, 읍면동 단위',
-                      trailing: TextButton(onPressed: () => prefs.setDetailed(code, false), child: const Text('끄기')),
+                          ? '해외, 지역별로 표시'
+                          : '${_sido?.byCode(_sgg?.byCode(code)?.group ?? '')?.name ?? '국내'}, 읍면동별로 표시',
+                      trailing: TextButton(onPressed: () => prefs.setDetailed(code, false), child: const Text('합쳐 보기')),
                     ),
                 const _Section('기록'),
-                _Row(
-                  title: '기록 지우기',
-                  subtitle: korea + world == 0
-                      ? '지울 기록이 없어요'
-                      : [
-                          if (korea > 0) '국내 $korea곳',
-                          if (world > 0) '해외 $world곳',
-                          if (photos > 0) '사진 $photos장',
-                        ].join(', '),
-                  danger: true,
-                  onTap: korea + world + photos == 0 ? null : () => _confirmClear(korea, world, photos),
-                ),
+                _clearRow('korea:', '국내', '해외'),
+                _clearRow('world:', '해외', '국내'),
                 const _Section('지도와 글꼴 출처'),
                 const Padding(
                   padding: EdgeInsets.fromLTRB(20, 0, 20, 0),
                   child: Text(
-                    '행정구역 경계: 통계청 SGIS 행정동 경계(공공누리 제1유형)를 vuski/admdongkor가 가공(CC BY 4.0), '
-                    '2026년 10월 1일 기준\n'
-                    '리 목록: 행정안전부 법정동코드\n'
-                    '나라와 나라 안 지역 경계: Natural Earth(퍼블릭 도메인)\n'
-                    '글꼴: Pretendard(SIL OFL 1.1)',
+                    '국내 경계\n통계청 SGIS 행정동 경계(공공누리 제1유형), vuski/admdongkor 가공(CC BY 4.0), 2026년 10월 1일 기준\n\n'
+                    '리 목록\n행정안전부 법정동코드\n\n'
+                    '세계 경계\nNatural Earth(퍼블릭 도메인)\n\n'
+                    '글꼴\nPretendard(SIL OFL 1.1)',
                     style: TextStyle(fontSize: 13, color: AppColors.muted, height: 1.6),
                   ),
                 ),
@@ -231,7 +238,7 @@ class _Swatch extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '색칠 색 ${option.name}',
+      label: '지도 색상 ${option.name}',
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,

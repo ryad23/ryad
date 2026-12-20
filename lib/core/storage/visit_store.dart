@@ -33,6 +33,13 @@ class VisitStore extends ChangeNotifier {
     await _save();
   }
 
+  /// [prefix]로 시작하는 기록만 지운다(예: 'korea:'만 지우고 해외는 남김).
+  Future<void> clearPrefix(String prefix) async {
+    _visited.removeWhere((k) => k.startsWith(prefix));
+    notifyListeners();
+    await _save();
+  }
+
   Future<void> clear() async {
     _visited.clear();
     notifyListeners();

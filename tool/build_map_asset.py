@@ -110,6 +110,7 @@ def main():
     ap.add_argument('--proj', default='korea', choices=['korea', 'world', 'miller'])
     ap.add_argument('--source', default='')
     ap.add_argument('--drop', default='')
+    ap.add_argument('--digits', type=int, default=1, help='좌표 소수 자릿수(작은 섬나라가 점이 되지 않게 세계 지도는 3)')
     a = ap.parse_args()
     proj = {'korea': proj_korea, 'world': proj_world, 'miller': proj_miller}[a.proj]
     drop = set(filter(None, a.drop.split(',')))
@@ -137,7 +138,7 @@ def main():
     s = 1000 / max(W, H)
 
     def T(q):
-        return (round((q[0] - minx) * s, 1), round((q[1] - miny) * s, 1))
+        return (round((q[0] - minx) * s, a.digits), round((q[1] - miny) * s, a.digits))
 
     out = []
     for r in sorted(regions.values(), key=lambda r: r['code']):
