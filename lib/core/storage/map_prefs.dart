@@ -7,14 +7,16 @@ import '../theme/app_theme.dart';
 
 /// 지도 설정: 어느 시군구를 읍면동까지 나눠 칠할지, 색칠 색.
 class MapPrefs extends ChangeNotifier {
-  MapPrefs._(this._prefs, this._detailed, this._accent);
+  MapPrefs._(this._prefs, this._detailed, this._accent, [this._exitOnce = false]);
 
   static const _detailKey = 'detailed_regions_v1';
   static const _accentKey = 'accent_v1';
+  static const _exitOnceKey = 'exit_once_v1';
 
   final SharedPreferences? _prefs;
   final Set<String> _detailed;
   int _accent;
+  bool _exitOnce;
 
   static MapPrefs? _current;
 
@@ -25,7 +27,12 @@ class MapPrefs extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(_detailKey);
     final set = raw == null ? <String>{} : (jsonDecode(raw) as List).cast<String>().toSet();
-    return _current = MapPrefs._(p, set, (p.getInt(_accentKey) ?? 0).clamp(0, AppColors.accents.length - 1));
+    return _current = MapPrefs._(
+      p,
+      set,
+      (p.getInt(_accentKey) ?? 0).clamp(0, AppColors.accents.length - 1),
+      p.getBool(_exitOnceKey) ?? false,
+    );
   }
 
   @visibleForTesting
@@ -49,5 +56,15 @@ class MapPrefs extends ChangeNotifier {
     _accent = i;
     notifyListeners();
     await _prefs?.setInt(_accentKey, i);
+  }
+
+  /// 뒤로가기 한 번에 앱을 끌지(기본은 두 번).
+  bool get exitOnce => _exitOnce;
+
+  Future<void> setExitOnce(bool on) async {
+    if (on == _exitOnce) return;
+    _exitOnce = on;
+    notifyListeners();
+    await _prefs?.setBool(_exitOnceKey, on);
   }
 }

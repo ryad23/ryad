@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/region.dart';
+import '../../core/nav/back_guard.dart';
 import '../../core/storage/map_prefs.dart';
 import '../../core/storage/photo_store.dart';
 import '../../core/storage/visit_store.dart';
@@ -155,11 +156,20 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       });
     }
     _prefs.addListener(_onPrefs);
+    BackGuard.register(widget.scope.index, _onBack);
     _loadLayer();
+  }
+
+  /// 뒤로가기: 아래 창이 열려 있으면 닫는다.
+  bool _onBack() {
+    if (_selected == null || !mounted) return false;
+    setState(() => _selected = null);
+    return true;
   }
 
   @override
   void dispose() {
+    BackGuard.unregister(widget.scope.index, _onBack);
     _prefs.removeListener(_onPrefs);
     _fly.dispose();
     _transform.dispose();
@@ -853,7 +863,16 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                             ),
                           ),
                           if (sel != null)
-                            Positioned(left: 0, right: 0, bottom: 0, child: _regionCard(sel, fill(sel.code), photos)),
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: _DragToClose(
+                                key: ValueKey('drag-${sel.code}'),
+                                onClose: () => setState(() => _selected = null),
+                                child: _regionCard(sel, fill(sel.code), photos),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -1180,145 +1199,165 @@ class _RegionCard extends StatelessWidget {
         color: AppColors.card,
         border: Border(top: BorderSide(color: AppColors.line)),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 8, 14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 끌어내려 닫는 손잡이.
+          Center(
+            child: Container(
+              key: const Key('panel-handle'),
+              margin: const EdgeInsets.only(top: 6),
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(color: AppColors.line, borderRadius: BorderRadius.circular(2)),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 6, 8, 14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (photo != null) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: SizedBox(
-                      width: 52,
-                      height: 52,
-                      child: RawImage(image: photo, fit: BoxFit.cover),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: title,
-                              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.4),
-                            ),
-                            if (path.isNotEmpty)
-                              TextSpan(
-                                text: '  $path',
-                                style: const TextStyle(fontSize: 13, color: AppColors.muted),
-                              ),
-                          ],
+                Row(
+                  children: [
+                    if (photo != null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: SizedBox(
+                          width: 52,
+                          height: 52,
+                          child: RawImage(image: photo, fit: BoxFit.cover),
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 2),
-                      Row(
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // 상태 표시: 버튼과 다르게 작은 점과 글자만 쓴다.
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: amount > 0 || visited ? swatch : null,
-                              border: Border.all(color: amount > 0 || visited ? swatch : AppColors.muted),
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: title,
+                                  style: const TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.4,
+                                  ),
+                                ),
+                                if (path.isNotEmpty)
+                                  TextSpan(
+                                    text: '  $path',
+                                    style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                                  ),
+                              ],
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              status,
-                              style: const TextStyle(fontSize: 13.5, color: AppColors.ink),
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              // 상태 표시: 버튼과 다르게 작은 점과 글자만 쓴다.
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: amount > 0 || visited ? swatch : null,
+                                  border: Border.all(color: amount > 0 || visited ? swatch : AppColors.muted),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  status,
+                                  style: const TextStyle(fontSize: 13.5, color: AppColors.ink),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
+                    ),
+                    IconButton(
+                      tooltip: '닫기',
+                      icon: const Icon(Icons.close, size: 22, color: AppColors.muted),
+                      onPressed: onClose,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                // 이 지역만 다른 색으로: 누르면 그 색으로 칠한다.
+                Row(
+                  key: const Key('region-colors'),
+                  children: [
+                    for (var i = 0; i < AppColors.accents.length; i++)
+                      _ColorDot(
+                        color: AppColors.accents[i].color,
+                        name: AppColors.accents[i].name,
+                        selected: colorIndex == i,
+                        onTap: () => onPickColor(i),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      // 안 간 곳: 칠하기가 먼저. 다녀온 곳: 기록 삭제가 맨 왼쪽.
+                      if (visited) _Chip(label: '기록 삭제', onTap: onClear, danger: true),
+                      if (!visited) _Chip(label: '칠하기', onTap: onColor, filled: true),
+                      if (canPhoto) _Chip(label: hasPhoto ? '사진 바꾸기' : '사진 넣기', onTap: onPhoto),
+                      if (hasPhoto) _Chip(label: '사진만 빼기', onTap: onRemovePhoto),
+                      if (riLabel != null) _Chip(label: riLabel!, onTap: onRi),
+                      if (backLabel != null) _Chip(label: backLabel!, onTap: onBack),
                     ],
                   ),
                 ),
-                IconButton(
-                  tooltip: '닫기',
-                  icon: const Icon(Icons.close, size: 22, color: AppColors.muted),
-                  onPressed: onClose,
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            // 이 지역만 다른 색으로: 누르면 그 색으로 칠한다.
-            Row(
-              key: const Key('region-colors'),
-              children: [
-                for (var i = 0; i < AppColors.accents.length; i++)
-                  _ColorDot(
-                    color: AppColors.accents[i].color,
-                    name: AppColors.accents[i].name,
-                    selected: colorIndex == i,
-                    onTap: () => onPickColor(i),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  // 안 간 곳: 칠하기가 먼저. 다녀온 곳: 기록 삭제가 맨 왼쪽.
-                  if (visited) _Chip(label: '기록 삭제', onTap: onClear, danger: true),
-                  if (!visited) _Chip(label: '칠하기', onTap: onColor, filled: true),
-                  if (canPhoto) _Chip(label: hasPhoto ? '사진 바꾸기' : '사진 넣기', onTap: onPhoto),
-                  if (hasPhoto) _Chip(label: '사진만 빼기', onTap: onRemovePhoto),
-                  if (riLabel != null) _Chip(label: riLabel!, onTap: onRi),
-                  if (backLabel != null) _Chip(label: backLabel!, onTap: onBack),
-                ],
-              ),
-            ),
-            if (detailed != null) ...[
-              const SizedBox(height: 6),
-              MergeSemantics(
-                child: InkWell(
-                  onTap: () => onDetail(!detailed!),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(0, 6, 4, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                if (detailed != null) ...[
+                  const SizedBox(height: 6),
+                  MergeSemantics(
+                    child: InkWell(
+                      onTap: () => onDetail(!detailed!),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(0, 6, 4, 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Text(
-                                detailTitle,
-                                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
-                              ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    detailTitle,
+                                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                                Switch(key: const Key('detail-switch'), value: detailed!, onChanged: onDetail),
+                              ],
                             ),
-                            Switch(key: const Key('detail-switch'), value: detailed!, onChanged: onDetail),
+                            if (detailHint.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 12),
+                                child: Text(
+                                  detailHint,
+                                  style: const TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.4),
+                                ),
+                              ),
                           ],
                         ),
-                        if (detailHint.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 12),
-                            child: Text(
-                              detailHint,
-                              style: const TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.4),
-                            ),
-                          ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-            ],
-          ],
-        ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1627,6 +1666,79 @@ class _VisitSheetState extends State<_VisitSheet> {
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+/// 아래 창을 손가락으로 끌어내려 닫는다. 조금만 끌면 제자리로 돌아온다.
+class _DragToClose extends StatefulWidget {
+  const _DragToClose({super.key, required this.child, required this.onClose});
+
+  final Widget child;
+  final VoidCallback onClose;
+
+  @override
+  State<_DragToClose> createState() => _DragToCloseState();
+}
+
+class _DragToCloseState extends State<_DragToClose> with SingleTickerProviderStateMixin {
+  double _dy = 0;
+  double _height = 1;
+  late final _anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 180));
+  Animation<double>? _tween;
+  final _childKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _anim.addListener(() {
+      final t = _tween;
+      if (t != null) setState(() => _dy = t.value);
+    });
+  }
+
+  @override
+  void dispose() {
+    _anim.dispose();
+    super.dispose();
+  }
+
+  void _animateTo(double target, {VoidCallback? then}) {
+    _tween = Tween(begin: _dy, end: target).animate(CurvedAnimation(parent: _anim, curve: Curves.easeOutCubic));
+    _anim.forward(from: 0).whenComplete(() {
+      if (mounted) then?.call();
+    });
+  }
+
+  void _onStart(DragStartDetails _) {
+    _anim.stop();
+    _height = (_childKey.currentContext?.size?.height ?? 200).clamp(1, double.infinity);
+  }
+
+  void _onUpdate(DragUpdateDetails d) {
+    setState(() => _dy = (_dy + d.delta.dy).clamp(0, _height));
+  }
+
+  void _onEnd(DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0;
+    if (_dy > math.min(80, _height * 0.35) || v > 600) {
+      _animateTo(_height, then: widget.onClose);
+    } else {
+      _animateTo(0);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onVerticalDragStart: _onStart,
+      onVerticalDragUpdate: _onUpdate,
+      onVerticalDragEnd: _onEnd,
+      child: Transform.translate(
+        offset: Offset(0, _dy),
+        child: KeyedSubtree(key: _childKey, child: widget.child),
       ),
     );
   }

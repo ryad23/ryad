@@ -1,8 +1,11 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' show Key;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:travel_color_map/app.dart';
+import 'package:travel_color_map/core/storage/map_prefs.dart';
 import 'package:travel_color_map/core/storage/photo_store.dart';
 import 'package:travel_color_map/core/storage/visit_store.dart';
 
@@ -33,5 +36,45 @@ void main() {
     }
     expect(find.text('국내 여행'), findsOneWidget);
     expect(find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('뒤로가기는 두 번 눌러야 꺼지고, 설정에서 한 번으로 바꾼다', (tester) async {
+    PhotoStore.setInstanceForTest(await PhotoStore.forTest(Directory.systemTemp.createTempSync('p')));
+    MapPrefs.resetForTest();
+    await MapPrefs.load();
+    var pops = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemNavigator.pop') pops++;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final store = await VisitStore.load();
+    await tester.pumpWidget(TravelColorMapApp(store: store));
+    await tester.pump();
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(pops, 0);
+    expect(find.text('한 번 더 누르면 앱이 꺼져요'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(pops, 1);
+
+    // 2초가 지나면 다시 처음부터 센다
+    await tester.pump(const Duration(seconds: 3));
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 2100)));
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(pops, 1);
+
+    await tester.tap(find.text('설정'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('exit-once')));
+    await tester.pumpAndSettle();
+    expect(MapPrefs.current.exitOnce, isTrue);
+    expect((await SharedPreferences.getInstance()).getBool('exit_once_v1'), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(pops, 2);
   });
 }

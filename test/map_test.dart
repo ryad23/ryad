@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:travel_color_map/core/models/region.dart';
+import 'package:travel_color_map/core/nav/back_guard.dart';
 import 'package:travel_color_map/core/storage/map_prefs.dart';
 import 'package:travel_color_map/core/storage/photo_store.dart';
 import 'package:travel_color_map/core/storage/visit_store.dart';
@@ -224,6 +225,25 @@ void main() {
       expect(find.text('서울특별시', findRichText: true), findsWidgets); // 선택 패널
       final reopened = await tester.runAsync(VisitStore.load);
       expect(reopened!.isVisited('korea:11'), isTrue);
+    });
+
+    testWidgets('아래 창은 뒤로가기나 끌어내리기로 닫힌다', (tester) async {
+      await pumpKorea(tester);
+      final panel = find.byKey(const Key('selection-panel'));
+      await tapRegion(tester, sido, '11');
+      expect(panel, findsOneWidget);
+      expect(BackGuard.handle(RegionScope.korea.index), isTrue);
+      await tester.pump();
+      expect(panel, findsNothing);
+      expect(BackGuard.handle(RegionScope.korea.index), isFalse); // 닫을 창이 없으면 앱이 받는다
+
+      await tapRegion(tester, sido, '11');
+      await tester.drag(find.byKey(const Key('selection-panel')), const Offset(0, 30)); // 조금만 끌면 돌아온다
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      await tester.drag(find.byKey(const Key('selection-panel')), const Offset(0, 160));
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
     });
 
     testWidgets('시군구로 바꾸면 시군구 단위로 칠한다', (tester) async {

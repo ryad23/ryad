@@ -100,6 +100,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const _Section('기록'),
                 _clearRow('korea:', '국내', '해외'),
                 _clearRow('world:', '해외', '국내'),
+                const _Section('앱'),
+                _Row(
+                  key: const Key('exit-once'),
+                  title: '뒤로가기 한 번에 끄기',
+                  subtitle: prefs.exitOnce ? '한 번 누르면 바로 꺼져요.' : '두 번 눌러야 앱이 꺼져요.',
+                  onTap: () => prefs.setExitOnce(!prefs.exitOnce),
+                  trailing: Switch(value: prefs.exitOnce, onChanged: prefs.setExitOnce),
+                ),
                 const _Section('지도와 글꼴 출처'),
                 const Padding(
                   padding: EdgeInsets.fromLTRB(20, 0, 20, 0),
@@ -140,11 +148,12 @@ class _Section extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.title, this.subtitle, this.onTap, this.danger = false});
+  const _Row({super.key, required this.title, this.subtitle, this.onTap, this.trailing, this.danger = false});
 
   final String title;
   final String? subtitle;
   final VoidCallback? onTap;
+  final Widget? trailing;
   final bool danger;
 
   @override
@@ -182,6 +191,7 @@ class _Row extends StatelessWidget {
                 ],
               ),
             ),
+            if (trailing != null) Padding(padding: const EdgeInsets.only(right: 8), child: trailing),
           ],
         ),
       ),
