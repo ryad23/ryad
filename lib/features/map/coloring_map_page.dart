@@ -14,6 +14,7 @@ import '../../core/storage/photo_store.dart';
 import '../../core/storage/visit_store.dart';
 import '../../core/text/korean.dart';
 import '../../core/theme/app_theme.dart';
+import '../guide/tour.dart';
 import 'map_painter.dart';
 import 'region_shape.dart';
 import 'ri_index.dart';
@@ -140,7 +141,7 @@ class ColoringMapPage extends StatefulWidget {
 
 typedef _Touched = ({Set<String> sido, Set<String> sgg, Map<String, int> riPerEmd});
 
-class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProviderStateMixin {
+class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProviderStateMixin implements TourPage {
   final _transform = TransformationController();
   final _viewerKey = GlobalKey();
   final _zoom = ValueNotifier<double>(1);
@@ -198,6 +199,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       });
     }
     _prefs.addListener(_onPrefs);
+    Tour.instance.pages[widget.scope] = this;
+    Tour.instance.addListener(_onTour);
     BackGuard.register(widget.scope.index, _onBack);
     _loadLayer();
     _loadSubIndex();
@@ -229,11 +232,43 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   void dispose() {
     BackGuard.unregister(widget.scope.index, _onBack);
     _prefs.removeListener(_onPrefs);
+    Tour.instance.removeListener(_onTour);
+    if (Tour.instance.pages[widget.scope] == this) Tour.instance.pages.remove(widget.scope);
     _fly.dispose();
     _transform.dispose();
     _zoom.dispose();
     _view.dispose();
     super.dispose();
+  }
+
+  void _onTour() {
+    if (mounted) setState(() {}); // 안내용 임시 색을 다시 그린다
+  }
+
+  @override
+  int get tourLayer => _layer;
+
+  @override
+  Future<void> tourShow({int? layer, String? code}) async {
+    if (layer != null && layer != _layer) {
+      setState(() {
+        _layer = layer;
+        _selected = null;
+      });
+      await _loadLayer();
+    }
+    if (code != null && mounted) await _goTo(code);
+  }
+
+  @override
+  void tourReset(int layer) {
+    if (!mounted) return;
+    final change = layer != _layer;
+    setState(() {
+      _selected = null;
+      _layer = layer.clamp(0, widget.layers.length - 1);
+    });
+    if (change) _loadLayer();
   }
 
   void _onPrefs() {
@@ -407,8 +442,13 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     // 위 단계(나라, 오사카부, 시군구)를 칠했으면 안쪽은 그 색으로 보인다. 방문 수에는 넣지 않는다.
     final visited = widget.store.isVisited(key);
     final anc = visited ? null : _paintedAncestor(code);
+    final tour = Tour.instance;
     if (visited) {
       amount = 1;
+    } else if (tour.fill.contains(key)) {
+      amount = 1; // 사용 안내가 잠깐 보여 주는 색(저장 안 됨)
+    } else if (tour.partial.contains(key)) {
+      amount = 0.4;
     } else if (anc != null) {
       amount = 1;
       colorKey = _key(anc);
@@ -1472,7 +1512,8 @@ class _Header extends StatelessWidget {
                 ],
               ),
             ),
-            if (layers.length > 1) _Tabs(labels: layers, selected: layer, onSelect: onLayer),
+            if (layers.length > 1)
+              _Tabs(key: const Key('layer-tabs'), labels: layers, selected: layer, onSelect: onLayer),
           ],
         ),
       ),
@@ -1482,7 +1523,7 @@ class _Header extends StatelessWidget {
 
 /// 지도 단계 고르기. 실행 버튼과 헷갈리지 않게 밑줄 탭으로 둔다.
 class _Tabs extends StatelessWidget {
-  const _Tabs({required this.labels, required this.selected, required this.onSelect});
+  const _Tabs({super.key, required this.labels, required this.selected, required this.onSelect});
 
   final List<String> labels;
   final int selected;
@@ -1543,6 +1584,7 @@ class _ZoomButtons extends StatelessWidget {
     );
     const div = SizedBox(width: 48, child: Divider(height: 1, thickness: 1, color: AppColors.line));
     return Material(
+      key: const Key('zoom-controls'),
       color: AppColors.card,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
@@ -1765,8 +1807,10 @@ class _RegionCard extends StatelessWidget {
                   child: Row(
                     children: [
                       // 칠하기가 있던 첫 자리에 기록 삭제가 오지 않게, 삭제는 늘 맨 끝에 두고 확인을 받는다.
-                      if (paintable && !visited) _Chip(label: paintLabel, onTap: onColor, filled: true),
-                      if (paintable && canPhoto) _Chip(label: hasPhoto ? '사진 바꾸기' : '사진 추가', onTap: onPhoto),
+                      if (paintable && !visited)
+                        _Chip(key: const Key('paint-button'), label: paintLabel, onTap: onColor, filled: true),
+                      if (paintable && canPhoto)
+                        _Chip(key: const Key('photo-button'), label: hasPhoto ? '사진 바꾸기' : '사진 추가', onTap: onPhoto),
                       if (paintable && hasPhoto) _Chip(label: '지도에서 사진 빼기', onTap: onRemovePhoto),
                       if (subLabel != null) _Chip(key: const Key('sub-regions'), label: subLabel!, onTap: onSub),
                       if (riLabel != null) _Chip(label: riLabel!, onTap: onRi, filled: !paintable),

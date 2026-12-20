@@ -5,7 +5,7 @@ import '../../core/storage/photo_store.dart';
 import '../../core/storage/visit_store.dart';
 import '../../core/text/korean.dart';
 import '../../core/theme/app_theme.dart';
-import '../guide/guide_screen.dart';
+import '../guide/tour.dart';
 
 /// 설정. 같은 종류의 항목은 카드 없이 줄을 맞춰 나열한다.
 class SettingsScreen extends StatefulWidget {
@@ -124,6 +124,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const _Section('기본 방문 색'),
                 Padding(
+                  key: const Key('accent-row'),
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
                   child: Row(
                     children: [
@@ -203,12 +204,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _Row(
                   key: const Key('guide-again'),
                   title: '사용 안내 다시 보기',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      fullscreenDialog: true,
-                      builder: (c) => GuideScreen(onDone: () => Navigator.of(c).pop()),
-                    ),
-                  ),
+                  onTap: Tour.instance.start,
                   trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
                 ),
                 const _Section('지도와 글꼴 출처'),

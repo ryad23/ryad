@@ -1,0 +1,430 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/models/region.dart';
+import '../../core/storage/map_prefs.dart';
+import '../../core/theme/app_theme.dart';
+
+/// 지도 화면이 사용 안내에 내주는 손잡이. 안내가 지역을 골라 보여 주고, 끝나면 되돌린다.
+abstract class TourPage {
+  /// 지금 탭 번호(안내가 끝나면 되돌린다).
+  int get tourLayer;
+
+  /// [layer] 탭으로 바꾸고 [code]를 골라 화면에 보여 준다.
+  Future<void> tourShow({int? layer, String? code});
+
+  /// 고른 곳을 풀고 [layer] 탭으로 되돌린다.
+  void tourReset(int layer);
+}
+
+/// 안내 한 장: 무엇을 가리키고 무슨 말을 할지, 보여 주기 전에 화면을 어떻게 옮길지.
+class TourStep {
+  const TourStep({required this.home, required this.target, required this.title, required this.body, this.before});
+
+  /// 하단 탭(0 국내, 1 해외, 2 설정).
+  final int home;
+
+  /// 가리킬 위젯의 Key.
+  final Key target;
+  final String title;
+  final String body;
+  final Future<void> Function(Tour t)? before;
+}
+
+/// 실제 앱 화면 위에서 한 단계씩 넘기는 사용 안내.
+/// 안내 중에 보이는 선택과 색은 임시라 저장되지 않는다.
+class Tour extends ChangeNotifier {
+  Tour._();
+
+  static final instance = Tour._();
+
+  final pages = <RegionScope, TourPage>{};
+
+  /// 안내용으로 잠깐 칠해 보이는 곳(저장 키)과 빗금으로 보이는 곳.
+  final fill = <String>{};
+  final partial = <String>{};
+
+  bool active = false;
+  int step = 0;
+
+  /// 화면을 옮기는 중(말풍선을 잠깐 숨긴다).
+  bool moving = false;
+  int homeTab = 0;
+  final _saved = <RegionScope, int>{};
+
+  static final steps = <TourStep>[
+    const TourStep(
+      home: 0,
+      target: Key('layer-tabs'),
+      title: '탭으로 칠할 단위를 골라요',
+      body: '국내는 시군구, 읍면동, 리 탭이 있어요. 탭을 바꿔도 보던 곳은 그대로예요.',
+    ),
+    TourStep(
+      home: 0,
+      target: const Key('selection-panel'),
+      title: '지역을 누르면 골라지기만 해요',
+      body: '고른 곳은 아래 판에 나와요. 같은 곳이나 바다를 한 번 더 누르면 선택이 풀려요.',
+      before: (t) async => t.pages[RegionScope.korea]?.tourShow(code: '11110'),
+    ),
+    TourStep(
+      home: 0,
+      target: const Key('paint-button'),
+      title: '칠하기를 눌러야 기록돼요',
+      body: '색 점으로 이곳만 다른 색을 먼저 고를 수도 있어요. 지금 칠해진 색은 안내용이라 저장되지 않아요.',
+      before: (t) async => t._demo(fill: {'korea:11110'}),
+    ),
+    const TourStep(
+      home: 0,
+      target: Key('photo-button'),
+      title: '사진으로도 남길 수 있어요',
+      body: '사진을 넣으면 지역 모양에 맞춰 지도에 보여요. 작은 사진을 누르면 크게 볼 수 있어요.',
+    ),
+    TourStep(
+      home: 0,
+      target: const Key('zoom-controls'),
+      title: '확대하면 안쪽이 보여요',
+      body: '읍면동 탭에서는 시군구 안의 읍면동을 칠해요. 읍과 면은 리 선택에서 리까지 골라 한꺼번에 저장해요.',
+      before: (t) async {
+        t._demo();
+        await t.pages[RegionScope.korea]?.tourShow(code: 'H1111053000');
+      },
+    ),
+    const TourStep(
+      home: 0,
+      target: Key('region-find'),
+      title: '이름으로 찾아 바로 가요',
+      body: '북경, Tokyo, 꽝남성처럼 다른 표기나 옛 이름으로도 찾아져요.',
+    ),
+    const TourStep(
+      home: 0,
+      target: Key('visit-list'),
+      title: '다녀온 곳을 모아 봐요',
+      body: '단계별 탭으로 나눠 보고, 시도나 나라 하나를 골라 몇 곳 중 몇 곳 다녀왔는지 봐요.',
+    ),
+    TourStep(
+      home: 1,
+      target: const Key('selection-panel'),
+      title: '해외도 같은 방식이에요',
+      body: '나라, 지역, 세부 탭이 있어요. 안쪽만 다녀온 곳은 빗금으로, 직접 칠한 곳은 꽉 찬 색으로 보여요.',
+      before: (t) async {
+        t._demo(fill: {'world:JPN-1-5-28'}, partial: {'world:JPN-1-5'});
+        await t.pages[RegionScope.world]?.tourShow(code: 'JPN-1-5');
+      },
+    ),
+    TourStep(
+      home: 2,
+      target: const Key('accent-row'),
+      title: '기본 방문 색을 정해요',
+      body: '새로 칠하는 곳에 쓰는 색이에요. 바꿀 때 기존 기록도 같이 바꿀지 고를 수 있어요.',
+      before: (t) async => t._demo(),
+    ),
+    const TourStep(
+      home: 2,
+      target: Key('guide-again'),
+      title: '안내는 여기서 다시 볼 수 있어요',
+      body: '지도에 사진 표시, 기록 관리, 뒤로 가기 설정도 이 화면에 있어요.',
+    ),
+  ];
+
+  TourStep get current => steps[step];
+
+  void _demo({Set<String> fill = const {}, Set<String> partial = const {}}) {
+    this.fill
+      ..clear()
+      ..addAll(fill);
+    this.partial
+      ..clear()
+      ..addAll(partial);
+    notifyListeners();
+  }
+
+  Future<void> start() async {
+    if (active) return;
+    _saved
+      ..clear()
+      ..addAll(pages.map((s, p) => MapEntry(s, p.tourLayer)));
+    active = true;
+    step = -1;
+    await next();
+  }
+
+  Future<void> next() async {
+    if (!active || moving) return;
+    if (step + 1 >= steps.length) {
+      end();
+      return;
+    }
+    step++;
+    moving = true;
+    homeTab = current.home;
+    notifyListeners();
+    try {
+      // 화면 옮기기가 늦거나 실패해도 안내는 계속한다.
+      await current.before?.call(this).timeout(const Duration(seconds: 3));
+    } catch (_) {}
+    // 탭 바꾸기와 지도 이동이 끝날 때까지 기다렸다가 가리킨다.
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    if (!active) return;
+    moving = false;
+    notifyListeners();
+  }
+
+  void end() {
+    if (!active) return;
+    active = false;
+    moving = false;
+    _demo();
+    for (final e in pages.entries) {
+      e.value.tourReset(_saved[e.key] ?? e.value.tourLayer);
+    }
+    homeTab = 0;
+    notifyListeners();
+    MapPrefs.current.setGuideSeen(true);
+  }
+}
+
+/// 앱 화면 위에 덮는 안내: 가리키는 곳만 밝게 두고 화살표와 설명, 확인 버튼을 띄운다.
+class TourOverlay extends StatefulWidget {
+  const TourOverlay({super.key, required this.root});
+
+  /// 가리킬 위젯을 찾을 화면(하단 탭 세 쪽을 품은 곳).
+  final GlobalKey root;
+
+  @override
+  State<TourOverlay> createState() => _TourOverlayState();
+}
+
+class _TourOverlayState extends State<TourOverlay> {
+  final _tour = Tour.instance;
+  Rect? _target;
+  int _measured = -1;
+
+  /// 위치를 다 잰 단계(재기 전에는 말풍선을 띄우지 않는다).
+  int _shown = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _tour.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    _tour.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    setState(() {
+      if (_tour.moving || !_tour.active) {
+        _target = null;
+        _measured = -1;
+        _shown = -1;
+      }
+    });
+    if (_tour.active && !_tour.moving && _measured != _tour.step) _measure();
+  }
+
+  Element? _find(Element from, bool Function(Element) test) {
+    Element? hit;
+    void visit(Element e) {
+      if (hit != null) return;
+      if (test(e)) {
+        hit = e;
+        return;
+      }
+      e.visitChildElements(visit);
+    }
+
+    from.visitChildElements(visit);
+    return hit;
+  }
+
+  Future<void> _measure() async {
+    final step = _tour.step;
+    _measured = step;
+    final root = widget.root.currentContext as Element?;
+    if (root == null) {
+      setState(() => _shown = step);
+      return;
+    }
+    Element? el;
+    // 지도를 읽는 중이면 가리킬 것이 아직 없다. 잠깐씩 기다리며 다시 찾는다.
+    for (var i = 0; i < 8 && el == null; i++) {
+      if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (!mounted || _tour.step != step || _tour.moving) return;
+      final page = _find(root, (e) => e.widget.key == ValueKey('home-${_tour.current.home}'));
+      el = page == null ? null : _find(page, (e) => e.widget.key == _tour.current.target);
+    }
+    if (el != null && el.mounted) {
+      await Scrollable.ensureVisible(el, duration: const Duration(milliseconds: 250), alignment: 0.4);
+      await Future<void>.delayed(const Duration(milliseconds: 280));
+    }
+    if (!mounted || _tour.step != step || _tour.moving) return;
+    final box = el?.findRenderObject();
+    final me = context.findRenderObject() as RenderBox?;
+    Rect? r;
+    if (box is RenderBox && box.attached && box.hasSize && me != null) {
+      final o = me.globalToLocal(box.localToGlobal(Offset.zero));
+      r = o & box.size;
+    }
+    setState(() {
+      _target = r;
+      _shown = step;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_tour.active) return const SizedBox.shrink();
+    final size = MediaQuery.sizeOf(context);
+    final ready = !_tour.moving && _shown == _tour.step;
+    final t = _target?.inflate(6);
+    final above = t != null && t.center.dy > size.height * 0.5;
+    const gap = 30.0;
+    return Positioned.fill(
+      key: const Key('tour'),
+      child: Stack(
+        children: [
+          // 화면을 덮어 안내 중에는 지도가 눌리지 않게 한다.
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {},
+              child: CustomPaint(
+                painter: _ScrimPainter(hole: ready ? t : null, above: above, gap: gap),
+              ),
+            ),
+          ),
+          if (ready)
+            Positioned(
+              left: 16,
+              right: 16,
+              top: t == null ? size.height * 0.32 : (above ? null : t.bottom + gap),
+              bottom: t != null && above ? size.height - t.top + gap : null,
+              child: _Bubble(
+                index: _tour.step,
+                total: Tour.steps.length,
+                title: _tour.current.title,
+                body: _tour.current.body,
+                onNext: _tour.next,
+                onSkip: _tour.end,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ScrimPainter extends CustomPainter {
+  _ScrimPainter({required this.hole, required this.above, required this.gap});
+
+  final Rect? hole;
+  final bool above;
+  final double gap;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final all = Path()..addRect(Offset.zero & size);
+    final h = hole;
+    final scrim = Paint()..color = const Color(0xB3000000);
+    if (h == null) {
+      canvas.drawPath(all, scrim);
+      return;
+    }
+    final r = RRect.fromRectAndRadius(h, const Radius.circular(8));
+    canvas.drawPath(Path.combine(PathOperation.difference, all, Path()..addRRect(r)), scrim);
+    canvas.drawRRect(
+      r,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = Colors.white,
+    );
+    // 말풍선에서 가리키는 곳으로 화살표
+    final x = h.center.dx.clamp(32.0, size.width - 32.0);
+    final from = Offset(x, above ? h.top - gap + 2 : h.bottom + gap - 2);
+    final to = Offset(x, above ? h.top - 5 : h.bottom + 5);
+    final line = Paint()
+      ..color = Colors.white
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(from, to, line);
+    final d = above ? -1.0 : 1.0;
+    final head = Path()
+      ..moveTo(to.dx, to.dy)
+      ..lineTo(to.dx - 7, to.dy + 9 * d)
+      ..lineTo(to.dx + 7, to.dy + 9 * d)
+      ..close();
+    canvas.drawPath(head, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_ScrimPainter old) => old.hole != hole || old.above != above;
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({
+    required this.index,
+    required this.total,
+    required this.title,
+    required this.body,
+    required this.onNext,
+    required this.onSkip,
+  });
+
+  final int index;
+  final int total;
+  final String title;
+  final String body;
+  final VoidCallback onNext;
+  final VoidCallback onSkip;
+
+  @override
+  Widget build(BuildContext context) {
+    final last = index == total - 1;
+    return Material(
+      color: AppColors.card,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 14, 10, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${index + 1} / $total',
+              style: const TextStyle(fontSize: 12.5, color: AppColors.muted, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -0.4)),
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Text(body, style: const TextStyle(fontSize: 14.5, height: 1.5, color: AppColors.ink)),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                if (!last)
+                  TextButton(
+                    key: const Key('tour-skip'),
+                    onPressed: onSkip,
+                    style: TextButton.styleFrom(foregroundColor: AppColors.muted),
+                    child: const Text('건너뛰기'),
+                  ),
+                const Spacer(),
+                FilledButton(
+                  key: const Key('tour-next'),
+                  onPressed: onNext,
+                  child: Text(last ? '마치기' : '확인', style: const TextStyle(fontFamily: 'Pretendard')),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

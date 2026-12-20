@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart' show Key;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:travel_color_map/app.dart';
+import 'package:travel_color_map/features/guide/tour.dart';
 import 'package:travel_color_map/core/storage/map_prefs.dart';
 import 'package:travel_color_map/core/storage/photo_store.dart';
 import 'package:travel_color_map/core/storage/visit_store.dart';
@@ -84,44 +85,47 @@ void main() {
     expect(pops, 2);
   });
 
-  testWidgets('처음 켜면 사용 안내를 넘겨 보고, 설정에서 다시 본다', (tester) async {
+  testWidgets('처음 켜면 실제 화면 위에서 사용 안내를 넘겨 보고, 설정에서 다시 본다', (tester) async {
     PhotoStore.setInstanceForTest(await PhotoStore.forTest(Directory.systemTemp.createTempSync('p')));
     MapPrefs.resetForTest();
     await MapPrefs.load();
     final store = await VisitStore.load();
+    Future<void> wait([int n = 25]) async {
+      for (var i = 0; i < n; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
     await tester.pumpWidget(TravelColorMapApp(store: store));
-    await tester.pump();
-    expect(find.byKey(const Key('guide')), findsOneWidget);
-    expect(find.text('1 / 6'), findsOneWidget);
-    for (var i = 0; i < 5; i++) {
-      await tester.tap(find.byKey(const Key('guide-next')));
-      await tester.pumpAndSettle();
+    await wait();
+    expect(find.byKey(const Key('tour')), findsOneWidget);
+    final total = Tour.steps.length;
+    expect(find.text('1 / $total'), findsOneWidget);
+    for (var i = 1; i < total; i++) {
+      await tester.tap(find.byKey(const Key('tour-next')));
+      for (var k = 0; k < 30 && find.text('${i + 1} / $total').evaluate().isEmpty; k++) {
+        await wait(10);
+      }
+      expect(find.text('${i + 1} / $total'), findsOneWidget, reason: '$i');
     }
-    expect(find.text('6 / 6'), findsOneWidget);
-    expect(find.text('시작하기'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('guide-next')));
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(find.byKey(const Key('guide')), findsNothing);
+    expect(find.text('마치기'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tour-next')));
+    await wait(10);
+    expect(find.byKey(const Key('tour')), findsNothing);
+    expect(store.visitedKeys, isEmpty); // 안내 중 색은 저장되지 않는다
     expect(MapPrefs.current.guideSeen, isTrue);
     expect((await SharedPreferences.getInstance()).getBool('guide_seen_v1'), isTrue);
 
     await tester.tap(find.text('설정'));
-    for (var i = 0; i < 20; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
+    await wait(10);
     await tester.scrollUntilVisible(find.byKey(const Key('guide-again')), 200);
     await tester.tap(find.byKey(const Key('guide-again')));
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(find.byKey(const Key('guide')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('guide-skip')));
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(find.byKey(const Key('guide')), findsNothing);
+    await wait();
+    expect(find.byKey(const Key('tour')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tour-skip')));
+    await wait(5);
+    expect(find.byKey(const Key('tour')), findsNothing);
   });
 
   testWidgets('소속을 바로잡은 지역의 옛 기록은 새 코드로 옮긴다', (tester) async {
