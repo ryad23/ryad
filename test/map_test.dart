@@ -113,9 +113,9 @@ void main() {
       final counts = (jsonDecode(File('assets/maps/adm1/index.json').readAsStringSync()) as Map).cast<String, int>();
       final nested = counts.keys.where((c) => c.contains('-')).toList();
       expect(nested, containsAll(['JPN-1', 'USA-43'])); // 간사이, 캘리포니아
+      final wr = loadMap(WorldMapScreen.regionsAsset);
       for (final c in nested) {
-        final up = loadMap('assets/maps/adm1/${c.substring(0, c.lastIndexOf('-'))}.json');
-        expect(up[c], isNotNull, reason: c);
+        expect(wr[c], isNotNull, reason: c);
         final m = loadMap('assets/maps/adm1/$c.json');
         expect(m.size, world.size, reason: c);
         expect(m.regions.length, counts[c], reason: c);
@@ -127,24 +127,25 @@ void main() {
       }
     });
 
-    test('나라 안 지역 파일은 그 나라에 속하고 크게 나뉘어 있다', () {
-      final counts = (jsonDecode(File('assets/maps/adm1/index.json').readAsStringSync()) as Map).cast<String, int>();
-      final index = counts.keys.where((c) => !c.contains('-')).toList();
-      expect(index, containsAll(['USA', 'JPN', 'CHN', 'FRA', 'THA', 'VNM']));
-      expect(index, isNot(contains('KOR'))); // 국내 탭이 따로 있어서 나누지 않는다
-      for (final c in index) {
-        expect(world[c], isNotNull, reason: c);
-        final m = loadMap('assets/maps/adm1/$c.json');
-        expect(m.size, world.size, reason: c); // 세계 지도와 같은 좌표 틀
-        expect(m.regions.length, inInclusiveRange(2, 90), reason: c);
-        expect(m.regions.length, counts[c], reason: c);
-        expect(m.regions.map((r) => r.name).toSet().length, m.regions.length, reason: '$c 이름 중복');
-        for (final r in m.regions) {
-          expect(r.group, c);
-          expect(r.code.startsWith('$c-'), isTrue);
-        }
+    test('해외 바탕 지도는 나라 안 지역들로 나뉘어 있다', () {
+      final wr = loadMap(WorldMapScreen.regionsAsset);
+      expect(wr.size, world.size); // 세계 지도와 같은 좌표 틀
+      final byCountry = <String, List<String>>{};
+      for (final r in wr.regions) {
+        expect(world[r.group!], isNotNull, reason: r.code);
+        byCountry.putIfAbsent(r.group!, () => []).add(r.name);
       }
-      expect(loadMap('assets/maps/adm1/JPN.json').regions.map((r) => r.name), contains('간토'));
+      expect(byCountry.keys.toSet(), world.regions.map((r) => r.code).toSet()); // 모든 나라가 있다
+      for (final e in byCountry.entries) {
+        expect(e.value.length, inInclusiveRange(1, 90), reason: e.key);
+        expect(e.value.toSet().length, e.value.length, reason: '${e.key} 이름 중복');
+      }
+      expect(wr.regions.map((r) => r.code).toSet().length, wr.regions.length);
+      expect(byCountry['KOR'], hasLength(1)); // 국내 탭이 따로 있어서 나누지 않는다
+      expect(byCountry['JPN'], contains('간토'));
+      for (final r in wr.regions) {
+        expect(wr.hitTest(insidePoint(r))?.code, r.code, reason: r.name);
+      }
     });
 
     test('작은 지역은 살짝 빗나가도 잡힌다', () {
@@ -289,7 +290,7 @@ void main() {
       expect(find.text('14곳 중 1곳을 골랐어요'), findsOneWidget);
     });
 
-    testWidgets('해외도 나라를 지역으로 나눠 칠한다', (tester) async {
+    testWidgets('해외는 처음부터 지역별로 칠하고, 확대하면 그 안도 칠한다', (tester) async {
       final store = await VisitStore.load();
       await tester.pumpWidget(
         MaterialApp(
@@ -304,46 +305,44 @@ void main() {
         ),
       );
       await waitFor(tester, find.byKey(const Key('coloring-map')));
-      await tapRegion(tester, world, 'JPN');
-      await tester.pump();
-      await waitFor(tester, find.byKey(const Key('detail-switch')));
-      expect(find.text('지역별로 칠하기'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('detail-switch')));
-      await tester.pump();
-      expect(prefs.isDetailed('JPN'), isTrue);
-      for (var i = 0; i < 40; i++) {
-        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
-        await tester.pump();
-      }
-      final jp = loadMap('assets/maps/adm1/JPN.json');
-      final kanto = jp.regions.firstWhere((r) => r.name == '간토');
-      await tapRegion(tester, jp, kanto.code);
+      final wr = loadMap(WorldMapScreen.regionsAsset);
+      final kanto = wr.regions.firstWhere((r) => r.group == 'JPN' && r.name == '간토');
+      await tapRegion(tester, wr, kanto.code);
+      expect(find.byKey(const Key('detail-switch')), findsNothing); // 나누기 스위치가 없다
       expect(find.textContaining('간토', findRichText: true), findsWidgets);
       await tester.tap(find.text('칠하기'));
       await tester.pump();
       expect(store.isVisited('world:${kanto.code}'), isTrue);
-      expect(find.text('일본 전체 보기'), findsOneWidget);
 
-      // 간토 안을 도도부현으로 한 번 더 나눈다
-      await tester.tap(find.byKey(const Key('detail-switch')));
+      // 칠한 뒤에는 기록 삭제가 맨 왼쪽, 다른 색도 고를 수 있다
+      final del = tester.getTopLeft(find.text('기록 삭제'));
+      expect(del.dx, lessThan(tester.getTopLeft(find.text('일본 전체 보기')).dx));
+      await tester.tap(find.bySemanticsLabel('파랑으로 칠하기'));
       await tester.pump();
-      expect(prefs.isDetailed(kanto.code), isTrue);
-      for (var i = 0; i < 40; i++) {
-        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
-        await tester.pump();
-      }
-      // 크게 확대해서 누른다
+      expect(store.colorOf('world:${kanto.code}'), 3);
+
+      // 나라 전체 보기 → 나라 전체 칠하기
+      await tester.tap(find.text('일본 전체 보기'));
+      await tester.pump();
+      await tester.tap(find.text('칠하기'));
+      await tester.pump();
+      expect(store.isVisited('world:JPN'), isTrue);
+      await tester.tap(find.byTooltip('닫기').first);
+      await tester.pump();
+
+      // 크게 확대하면 간토 안의 도도부현이 저절로 보이고 고를 수 있다
       final view = find.byKey(const Key('coloring-map'));
       final fit = MapFit(tester.getSize(view), world.size);
       final target = fit.toLocal(kanto.label);
       final center = tester.getSize(view).center(Offset.zero);
       tester.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!.value =
           Matrix4.identity()
-            ..translateByDouble(center.dx - target.dx * 20, center.dy - target.dy * 20, 0, 1)
-            ..scaleByDouble(20, 20, 1, 1);
-      await tester.pump();
-      await tester.tap(find.byTooltip('닫기').first, warnIfMissed: false);
-      await tester.pump();
+            ..translateByDouble(center.dx - target.dx * 40, center.dy - target.dy * 40, 0, 1)
+            ..scaleByDouble(40, 40, 1, 1);
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
       final kantoIn = loadMap('assets/maps/adm1/${kanto.code}.json');
       final tochigi = kantoIn.regions.firstWhere((r) => r.name == '도치기현');
       await tapRegion(tester, kantoIn, tochigi.code);

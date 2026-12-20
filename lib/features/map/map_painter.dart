@@ -29,13 +29,16 @@ class MapColors {
 
 /// 한 지역을 어떻게 칠할지.
 class RegionFill {
-  const RegionFill({this.amount = 0, this.photo});
+  const RegionFill({this.amount = 0, this.photo, this.color});
 
   static const empty = RegionFill();
 
   /// 0 = 안 감, 0~1 = 일부(아래 지역 일부, 리 일부), 1 = 감.
   final double amount;
   final ui.Image? photo;
+
+  /// 이 지역만 다른 색으로 칠했으면 그 색.
+  final Color? color;
 }
 
 /// 지도 한 장을 [size] 안에 맞춰 놓는 변환 (지도 좌표 ↔ 위젯 좌표).
@@ -69,7 +72,11 @@ class MapPainter extends CustomPainter {
     this.selected,
     this.textScale = 1,
     this.fontFamily,
+    this.groupLabelZoom = 2.2,
   }) : super(repaint: zoom);
+
+  /// 이 배율보다 작게 보면 위 단계(시도, 나라) 이름을 쓴다.
+  final double groupLabelZoom;
 
   final RegionMap map;
 
@@ -121,10 +128,10 @@ class MapPainter extends CustomPainter {
     }
 
     // 화면에서 몇 픽셀도 안 되는 섬나라, 작은 나라(바티칸, 투발루 등)는 점으로 보여 준다.
-    for (final r in map.regions) {
+    for (final r in (groups ?? map).regions) {
       if (_isTiny(r, k)) {
         final f = fillOf(r.code);
-        fill.color = f.photo != null ? colors.accent : colors.fill(f.amount);
+        fill.color = f.photo != null ? colors.accent : (f.color != null && f.amount >= 1 ? f.color! : colors.fill(f.amount));
         canvas.drawCircle(r.bounds.center, 4 / k, fill);
         edge
           ..color = colors.groupEdge
@@ -158,7 +165,7 @@ class MapPainter extends CustomPainter {
       _drawPhoto(canvas, r, f.photo!);
       return;
     }
-    fill.color = colors.fill(f.amount);
+    fill.color = f.color != null && f.amount >= 1 ? f.color! : colors.fill(f.amount);
     canvas.drawPath(r.path, fill);
   }
 
@@ -177,7 +184,7 @@ class MapPainter extends CustomPainter {
   void _drawLabels(Canvas canvas, double k) {
     final placed = <Rect>[];
     // 많이 축소했을 때(시군구 지도) 시도 이름만 크게 쓴다.
-    if (groups != null && zoom.value < 2.2) {
+    if (groups != null && zoom.value < groupLabelZoom) {
       // 고른 곳과 다녀온 시군구 이름을 먼저, 남는 자리에 시도 이름.
       final sel = selected;
       if (sel != null && map.byCode(sel.code) != null) {

@@ -276,8 +276,73 @@ def split3(members, world, out_dir):
     print(out_dir, len(index), 'entries')
 
 
+def _cut_overlaps(regions):
+    """나눈 나라의 지역이 안 나눈 이웃 나라와 겹치면(모로코 지역과 서사하라 등) 겹친 부분을 뺀다.
+    세계 지도의 나라 경계를 그대로 따르기 위해서다."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    from shapely.strtree import STRtree
+
+    def geom(r):
+        ps = []
+        for ring in r['rings']:
+            pts = list(zip(ring[0::2], ring[1::2]))
+            if len(pts) >= 3:
+                ps.append(Polygon(pts).buffer(0))
+        return unary_union(ps)
+
+    whole = [r for r in regions if '-' not in r['code']]
+    wg = [geom(r) for r in whole]
+    tree = STRtree(wg)
+    for r in regions:
+        if '-' not in r['code']:
+            continue
+        g = geom(r)
+        cut = [wg[i] for i in tree.query(g) if whole[i]['group'] != r['group'] and g.intersection(wg[i]).area > 0.01]
+        if not cut:
+            continue
+        g = g.difference(unary_union(cut))
+        polys = [g] if g.geom_type == 'Polygon' else [p for p in getattr(g, 'geoms', []) if p.geom_type == 'Polygon']
+        rings = []
+        for p in polys:
+            for ring in [p.exterior, *p.interiors]:
+                rings.append([round(v, 3) for xy in ring.coords for v in xy])
+        if rings:
+            r['rings'] = rings
+            biggest = max(polys, key=lambda p: p.area)
+            (lx, ly), room = label_point([list(biggest.exterior.coords)])
+            r['label'], r['room'] = [round(lx, 3), round(ly, 3)], round(room, 4)
+        print('cut', r['code'], r['name'], 'by', [whole[i]['code'] for i in tree.query(g)])
+
+
+def merge(world_asset, out_dir, dst):
+    """해외 지도 바탕: 나눈 나라는 지역들로, 안 나눈 나라는 나라 그대로 한 파일에 모은다(group = 나라 코드).
+    나라별 파일은 지우고, index.json에는 한 번 더 나눌 수 있는 지역만 남긴다."""
+    w = json.load(open(world_asset, encoding='utf-8'))
+    index = json.load(open(os.path.join(out_dir, 'index.json')))
+    regions = []
+    for r in w['regions']:
+        a3 = r['code']
+        path = os.path.join(out_dir, f'{a3}.json')
+        if a3 in index and os.path.exists(path):
+            regions += json.load(open(path, encoding='utf-8'))['regions']
+            os.remove(path)
+        else:
+            regions.append(dict(r, group=a3))
+    _cut_overlaps(regions)
+    out = {k: v for k, v in w.items() if k != 'regions'}
+    out['source'] = 'Natural Earth (퍼블릭 도메인)'
+    out['regions'] = regions
+    json.dump(out, open(dst, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+    index = {k: v for k, v in index.items() if '-' in k}
+    json.dump(index, open(os.path.join(out_dir, 'index.json'), 'w'), separators=(',', ':'))
+    print(dst, len(regions), 'regions;', len(index), 'subdividable')
+
+
 if __name__ == '__main__':
-    if sys.argv[1] == 'prep':
+    if sys.argv[1] == 'merge':
+        merge(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif sys.argv[1] == 'prep':
         prep(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == 'split3':
         split3(sys.argv[2], sys.argv[3], sys.argv[4])

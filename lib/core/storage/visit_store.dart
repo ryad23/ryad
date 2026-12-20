@@ -7,18 +7,40 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///
 /// 키는 `Region.key` 형식(`korea:11`, `world:JPN`)의 문자열이다.
 class VisitStore extends ChangeNotifier {
-  VisitStore._(this._prefs, this._visited);
+  VisitStore._(this._prefs, this._visited, this._colors);
 
   static const _prefsKey = 'visited_regions_v1';
+  static const _colorKey = 'region_colors_v1';
 
   final SharedPreferences _prefs;
   final Set<String> _visited;
+
+  /// 지역마다 고른 색(AppColors.accents 번호). 없으면 기본 지도 색.
+  final Map<String, int> _colors;
 
   static Future<VisitStore> load() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_prefsKey);
     final codes = raw == null ? <String>{} : (jsonDecode(raw) as List<dynamic>).cast<String>().toSet();
-    return VisitStore._(prefs, codes);
+    final rawColors = prefs.getString(_colorKey);
+    final colors = rawColors == null
+        ? <String, int>{}
+        : (jsonDecode(rawColors) as Map<String, dynamic>).map((k, v) => MapEntry(k, v as int));
+    return VisitStore._(prefs, codes, colors);
+  }
+
+  int? colorOf(String key) => _colors[key];
+
+  /// 이 지역의 색을 정한다. 아직 안 칠했으면 함께 칠한다. null이면 기본 색으로 돌린다.
+  Future<void> setColor(String key, int? color) async {
+    if (color == null) {
+      _colors.remove(key);
+    } else {
+      _colors[key] = color;
+    }
+    _visited.add(key);
+    notifyListeners();
+    await _save();
   }
 
   Set<String> get visitedKeys => Set.unmodifiable(_visited);
@@ -28,7 +50,11 @@ class VisitStore extends ChangeNotifier {
   int countWithPrefix(String prefix) => _visited.where((k) => k.startsWith(prefix)).length;
 
   Future<void> toggle(String key) async {
-    if (!_visited.remove(key)) _visited.add(key);
+    if (_visited.remove(key)) {
+      _colors.remove(key);
+    } else {
+      _visited.add(key);
+    }
     notifyListeners();
     await _save();
   }
@@ -36,15 +62,20 @@ class VisitStore extends ChangeNotifier {
   /// [prefix]로 시작하는 기록만 지운다(예: 'korea:'만 지우고 해외는 남김).
   Future<void> clearPrefix(String prefix) async {
     _visited.removeWhere((k) => k.startsWith(prefix));
+    _colors.removeWhere((k, _) => k.startsWith(prefix));
     notifyListeners();
     await _save();
   }
 
   Future<void> clear() async {
     _visited.clear();
+    _colors.clear();
     notifyListeners();
     await _save();
   }
 
-  Future<void> _save() => _prefs.setString(_prefsKey, jsonEncode(_visited.toList()..sort()));
+  Future<void> _save() async {
+    await _prefs.setString(_prefsKey, jsonEncode(_visited.toList()..sort()));
+    await _prefs.setString(_colorKey, jsonEncode(_colors));
+  }
 }

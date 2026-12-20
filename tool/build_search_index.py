@@ -89,10 +89,15 @@ def main():
             m = q.get('member') or ''
             if code and m and m != q['gname'] and not m.startswith(q['adm0']):
                 members.setdefault(code, []).append(m)
-    index = load(os.path.join(root, 'adm1', 'index.json'))
     names = dict(world)
-    # 나라 → 지역 → 그 안 지역 순서로(위 단계 이름을 먼저 알아야 한다)
-    for parent in sorted(index, key=lambda c: c.count('-')):
+    for r in load(os.path.join(root, 'world_regions.json'))['regions']:
+        if '-' not in r['code']:
+            continue  # 나누지 않은 나라는 위에서 넣었다
+        names[r['code']] = r['name']
+        wout.append([r['code'], r['name'], world.get(r['group'], r['group']),
+                     ' '.join(sorted(set(members.get(r['code'], []))))])
+    index = load(os.path.join(root, 'adm1', 'index.json'))
+    for parent in sorted(index):
         up = ' '.join(names.get('-'.join(parent.split('-')[:i]), '') for i in range(1, parent.count('-') + 2))
         for r in load(os.path.join(root, 'adm1', f'{parent}.json'))['regions']:
             names[r['code']] = r['name']

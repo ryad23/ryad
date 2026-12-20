@@ -82,3 +82,15 @@ npx mapshaper HangJeongDong_ver20261001.geojson -dissolve sgg copy-fields=sggnm,
   를 `-simplify 12% keep-shapes`로 줄여 `tool/build_adm2_assets.py`로 넣는다. 이름은 원래 이름(영문), 잘 알려진 곳만 찾기용 한국어 별칭.
   공유 조건이 붙은 나라(대만 CC BY-SA, 튀르키예 ODbL)와 중국(현 단위라 너무 잘다)은 넣지 않았다.
 - 파일은 `assets/maps/adm1/<부모 코드>.json`(예: JPN-1.json), 코드는 `<부모 코드>-<번호>`, `index.json`에 부모 코드별 지역 수.
+
+## v0.9: 해외 기본 지역별, 국내 경계 맞추기
+- 해외 바탕 지도 `assets/maps/world_regions.json`: 나눈 나라는 지역들로, 안 나눈 나라는 나라 그대로(group = 나라 코드).
+  `build_adm1_assets.py merge assets/maps/world.json assets/maps/adm1 assets/maps/world_regions.json`(split, split3, adm2 다음에).
+  나라별 파일은 지우고 `adm1/index.json`에는 한 번 더 나뉘는 지역만 남는다. 안 나눈 이웃 나라와 겹치는 부분(모로코 지역과 서사하라 등)은 잘라 낸다.
+- 국내 시도, 시군구 경계는 읍면동 경계(emd_8pct.geojson)를 합쳐서 만든다(`sido_from_emd.geojson`, `sgg_from_emd.geojson`).
+  세 단계 경계가 정확히 겹친다. 좌표는 소수 2자리.
+  `npx mapshaper emd_8pct.geojson -dissolve sgg copy-fields=sggnm,sido,sidonm -o sgg_from_emd.geojson`
+  `npx mapshaper emd_8pct.geojson -dissolve sido copy-fields=sidonm -o sido_from_emd.geojson`
+  `build_map_asset.py sido_from_emd.geojson assets/maps/korea_sido.json --code sido --name sidonm --digits 2 --source ...`
+  `build_map_asset.py sgg_from_emd.geojson assets/maps/korea_sgg.json --code sgg --name sggnm --group sido --digits 2 --source ...`
+  그다음 `build_emd_assets.py emd_8pct.geojson sido_from_emd.geojson <목록.txt> assets/maps`, `build_search_index.py`.

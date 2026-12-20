@@ -6,7 +6,6 @@ import '../../core/storage/visit_store.dart';
 import '../../core/theme/app_theme.dart';
 import '../korea_map/korea_map_screen.dart';
 import '../map/region_shape.dart';
-import '../world_map/world_map_screen.dart';
 
 /// 설정. 같은 종류의 항목은 카드 없이 줄을 맞춰 나열한다.
 class SettingsScreen extends StatefulWidget {
@@ -22,42 +21,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   PhotoStore? _photos;
   RegionMap? _sgg;
   RegionMap? _sido;
-  RegionMap? _world;
-  final _adm = <String, RegionMap>{};
-  final _admTried = <String>{};
-
-  /// 나라 안 지역(JPN-1 등)의 이름. 그 나라 파일을 한 번만 읽는다.
-  String? _admName(String code) {
-    final parent = code.substring(0, code.lastIndexOf('-'));
-    final m = _adm[parent];
-    if (m != null) return m.byCode(code)?.name;
-    if (_admTried.add(parent)) {
-      RegionMap.loadAsset('${WorldMapScreen.detailDir}/$parent.json')
-          .then((m) {
-            if (mounted) setState(() => _adm[parent] = m);
-          })
-          .catchError((Object _) {});
-    }
-    return null;
-  }
-
-  String _detailTitle(String code) {
-    if (code.contains('-')) return _admName(code) ?? code;
-    return (int.tryParse(code) == null ? _world : _sgg)?.byCode(code)?.name ?? code;
-  }
-
-  String _detailSubtitle(String code) {
-    if (code.contains('-')) {
-      final parts = code.split('-');
-      final up = [
-        _world?.byCode(parts.first)?.name ?? '해외',
-        for (var i = 2; i < parts.length; i++) ?_admName(parts.take(i).join('-')),
-      ];
-      return '${up.join(' ')}, 지역별로 표시';
-    }
-    if (int.tryParse(code) == null) return '해외, 지역별로 표시';
-    return '${_sido?.byCode(_sgg?.byCode(code)?.group ?? '')?.name ?? '국내'}, 읍면동별로 표시';
-  }
 
   @override
   void initState() {
@@ -72,9 +35,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
     RegionMap.loadAsset(KoreaMapScreen.sidoAsset).then((m) {
       if (mounted) setState(() => _sido = m);
-    });
-    RegionMap.loadAsset(WorldMapScreen.asset).then((m) {
-      if (mounted) setState(() => _world = m);
     });
   }
 
@@ -120,7 +80,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: ListenableBuilder(
           listenable: Listenable.merge([store, prefs, ?_photos]),
           builder: (context, _) {
-            final detailed = prefs.detailed.toList()..sort();
+            final detailed = prefs.detailed.where((c) => int.tryParse(c) != null).toList()..sort(); // 해외는 저절로 나눠 보인다
             return ListView(
               padding: const EdgeInsets.fromLTRB(0, 12, 0, 32),
               children: [
@@ -148,23 +108,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   padding: EdgeInsets.fromLTRB(20, 4, 20, 0),
                   child: Text('사진 없는 지역의 색이 함께 바뀌어요.', style: TextStyle(fontSize: 13, color: AppColors.muted)),
                 ),
-                const _Section('세부 지역별로 칠하는 곳'),
-                if (detailed.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
-                    child: Text(
-                      '아직 없어요. 지도에서 시군구나 나라를 고른 뒤 '
-                      '세부 지역별로 칠하기를 켜면 여기에 보여요.',
-                      style: TextStyle(fontSize: 14, color: AppColors.muted, height: 1.5),
-                    ),
-                  )
-                else
+                // 국내 시군구 중 읍면동별로 칠하는 곳만 보인다(해외는 확대하면 저절로 나눠 보인다).
+                if (detailed.isNotEmpty) ...[
+                  const _Section('읍면동별로 칠하는 곳'),
                   for (final code in detailed)
                     _Row(
-                      title: _detailTitle(code),
-                      subtitle: _detailSubtitle(code),
+                      title: _sgg?.byCode(code)?.name ?? code,
+                      subtitle: '${_sido?.byCode(_sgg?.byCode(code)?.group ?? '')?.name ?? '국내'}, 읍면동별로 표시',
                       trailing: TextButton(onPressed: () => prefs.setDetailed(code, false), child: const Text('합쳐 보기')),
                     ),
+                ],
                 const _Section('기록'),
                 _clearRow('korea:', '국내', '해외'),
                 _clearRow('world:', '해외', '국내'),

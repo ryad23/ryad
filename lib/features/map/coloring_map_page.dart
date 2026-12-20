@@ -27,6 +27,9 @@ class MapLayer {
     this.detailAssetDir,
     this.detailUnit = '읍면동',
     this.detailHint = '',
+    this.autoDetail = false,
+    this.maxZoom = 24,
+    this.groupLabelZoom = 2.2,
   });
 
   /// 전환 버튼에 쓰는 이름.
@@ -47,6 +50,16 @@ class MapLayer {
 
   /// "나눠 칠하기" 스위치 아래 설명.
   final String detailHint;
+
+  /// 스위치 없이, 확대해서 지역이 화면에 크게 보이면 저절로 안쪽 지역까지 보여 준다(해외).
+  /// 이때 진행률은 위 단계(나라) 수로 센다.
+  final bool autoDetail;
+
+  /// 가장 크게 확대할 수 있는 배율.
+  final double maxZoom;
+
+  /// 이 배율보다 작게 보면 위 단계(시도, 나라) 이름을 쓴다.
+  final double groupLabelZoom;
 }
 
 /// 색칠지도 화면.
@@ -154,8 +167,46 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
 
   String _detailAsset(String code) => '${_l.detailAssetDir}/$code.json';
 
-  RegionMap? _detailOf(String code) =>
-      _l.detailAssetDir != null && _prefs.isDetailed(code) ? _maps[_detailAsset(code)] : null;
+  RegionMap? _detailOf(String code) {
+    final l = _l;
+    if (l.detailAssetDir == null) return null;
+    if (!l.autoDetail) return _prefs.isDetailed(code) ? _maps[_detailAsset(code)] : null;
+    if (!(_detailIndex?.containsKey(code) ?? false)) return null;
+    final r = _shapeOf(code), size = _viewSize, map = _map;
+    if (r == null || size == null || map == null) return null;
+    final k = MapFit(size, map.size).scale * _zoom.value;
+    if (r.bounds.longestSide * k < 120) return null; // 화면에서 충분히 클 때만
+    final m = _maps[_detailAsset(code)];
+    if (m == null) _requestDetail(code);
+    return m;
+  }
+
+  final _detailPending = <String, DateTime>{};
+
+  /// 그릴 때 필요해진 안쪽 지도를 따로 읽는다(그리는 중에 화면을 바꾸지 않게).
+  /// 읽기가 끝나지 않으면 잠시 뒤 다시 요청할 수 있다.
+  void _requestDetail(String code) {
+    final now = DateTime.now();
+    final last = _detailPending[code];
+    if (last != null && now.difference(last) < const Duration(seconds: 2)) return;
+    _detailPending[code] = now;
+    RegionMap.loadAsset(_detailAsset(code))
+        .then((m) {
+          if (mounted) setState(() => _maps[_detailAsset(code)] = m);
+        })
+        .catchError((Object _) {});
+  }
+
+  Future<RegionMap?> _ensureDetail(String code) async {
+    final a = _detailAsset(code);
+    if (_maps[a] == null) {
+      try {
+        final m = await RegionMap.loadAsset(a);
+        if (mounted) setState(() => _maps[a] = m);
+      } catch (_) {}
+    }
+    return _maps[a];
+  }
 
   /// 바탕 지도나 읽어 둔 세부 지도에서 코드로 지역을 찾는다.
   RegionShape? _shapeOf(String? code) {
@@ -169,7 +220,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       final r = e.value.byCode(code);
       if (r != null) return r;
     }
-    return null;
+    return _groups?.byCode(code);
   }
 
   Future<void> _loadLayer() async {
@@ -187,7 +238,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final assets = [
       l.asset,
       ?l.groupAsset,
-      if (l.detailAssetDir != null)
+      if (l.detailAssetDir != null && !l.autoDetail)
         for (final c in _prefs.detailed) _detailAsset(c),
     ];
     for (final a in assets) {
@@ -199,6 +250,13 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       } catch (_) {
         // 읍면동 자산이 없는 지역은 건너뛴다
       }
+    }
+    // 저절로 나눠 보이는 지도(해외)는 나눌 수 있는 지역 목록이 있어야 한다. 바탕 지도를 읽은 뒤 기다려 읽는다.
+    if (l.autoDetail && l.detailAssetDir != null && _detailIndex == null) {
+      try {
+        final raw = await rootBundle.loadString('${l.detailAssetDir}/index.json');
+        if (mounted) setState(() => _detailIndex = (jsonDecode(raw) as Map<String, dynamic>).cast<String, int>());
+      } catch (_) {}
     }
   }
 
@@ -240,11 +298,19 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final key = _key(code);
     final ui.Image? photo = _photos?.imageFor(key);
     double amount = 0;
-    if (_detailOf(code) != null) {
-      // 나눠 칠하는 시군구는 바탕을 비워 두고 읍면동만 칠한다
-      amount = 0;
-    } else if (widget.store.isVisited(key)) {
+    var colorKey = key;
+    // 해외에서 나라 전체를 칠했으면 그 나라의 모든 지역을 칠한다.
+    final countryKey = widget.scope == RegionScope.world && code.contains('-')
+        ? _key(code.substring(0, code.indexOf('-')))
+        : null;
+    if (widget.store.isVisited(key)) {
       amount = 1;
+    } else if (countryKey != null && widget.store.isVisited(countryKey)) {
+      amount = 1;
+      colorKey = countryKey;
+    } else if (_detailOf(code) != null) {
+      // 나눠 칠하는 곳은 바탕을 비워 두고 안쪽 지역만 칠한다
+      amount = 0;
     } else if (widget.scope == RegionScope.world) {
       if (t.sgg.contains(code)) amount = 0.4;
     } else if (widget.scope == RegionScope.korea) {
@@ -256,7 +322,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
         if (n > 0 && total > 0) amount = (n / total).clamp(0.05, 0.99);
       }
     }
-    return RegionFill(amount: amount, photo: photo);
+    final ci = widget.store.colorOf(colorKey);
+    return RegionFill(amount: amount, photo: photo, color: ci == null ? null : AppColors.accents[ci].color);
   }
 
   /// 이 시도 안에서 다녀온 시군구 수, 이 시군구 안에서 다녀온 읍면동 수.
@@ -421,7 +488,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     if (size == null || map == null) return;
     final fit = MapFit(size, map.size);
     final w = math.max(b.width * fit.scale, 1.0), h = math.max(b.height * fit.scale, 1.0);
-    final z = math.min(size.width * 0.7 / w, size.height * 0.45 / h).clamp(1.0, 24.0);
+    final z = math.min(size.width * 0.7 / w, size.height * 0.45 / h).clamp(1.0, _l.maxZoom);
     _flyTo(_viewAt(fit.toLocal(b.center), z, anchorY: 0.38));
   }
 
@@ -451,7 +518,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       } else if (widget.scope == RegionScope.world && code.contains('-')) {
         // 나라 → 지역 → 그 안 지역 순서로 나눠 칠하기를 켜며 내려간다.
         final parts = code.split('-');
-        for (var i = 1; i < parts.length; i++) {
+        if (_l.autoDetail && parts.length > 2) await _ensureDetail(parts.take(parts.length - 1).join('-'));
+        for (var i = 1; i < parts.length && !_l.autoDetail; i++) {
           final anc = parts.take(i).join('-');
           if (_detailOf(anc) == null && (_detailIndex?.containsKey(anc) ?? i == 1) && _l.detailAssetDir != null) {
             await _prefs.setDetailed(anc, true);
@@ -462,7 +530,9 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
         target = _shapeOf(code) ?? _shapeOf(parts.take(parts.length - 1).join('-')) ?? map.byCode(parts.first);
         bounds = target?.bounds;
       } else {
-        bounds = _groups?.byCode(code)?.bounds; // 시군구 지도에서 시도를 고른 경우
+        final g = _groups?.byCode(code); // 시군구 지도에서 시도를, 해외 지도에서 나라를 고른 경우
+        bounds = g?.bounds;
+        if (_l.autoDetail) target = g;
       }
       if (parent != null) {
         // 찾은 곳이 나눠 칠하기를 켜지 않은 곳 안에 있으면 켜서 바로 고를 수 있게 한다.
@@ -530,6 +600,11 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final map = _map;
     if (map == null) return '';
     final t = _touched();
+    final groups = _groups;
+    if (_l.autoDetail && groups != null) {
+      final g = groups.regions.where((r) => widget.store.isVisited(_key(r.code)) || t.sgg.contains(r.code)).length;
+      return '${_l.unit} $g곳에 남긴 기록이에요.';
+    }
     final n = map.regions
         .where((r) => widget.store.isVisited(_key(r.code)) || t.sgg.contains(r.code) || t.sido.contains(r.code))
         .length;
@@ -589,8 +664,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
         var leaf = c;
         for (var i = 2; i <= parts.length; i++) {
           final code = parts.take(i).join('-');
-          final d = dir == null ? null : await load('$dir/${parts.take(i - 1).join('-')}.json');
-          final n = d?.byCode(code)?.name ?? code;
+          final d = i == 2 ? null : (dir == null ? null : await load('$dir/${parts.take(i - 1).join('-')}.json'));
+          final n = i == 2 ? nameOf(code) : (d?.byCode(code)?.name ?? code);
           if (i == parts.length) {
             leaf = n;
           } else {
@@ -614,7 +689,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final size = _viewerKey.currentContext?.size;
     if (size == null) return;
     final cur = _zoom.value;
-    final next = (cur * f).clamp(1.0, 24.0);
+    final next = (cur * f).clamp(1.0, _l.maxZoom);
     final focal = _transform.toScene(Offset(size.width / 2, size.height / 2));
     _transform.value = _transform.value.clone()
       ..translateByDouble(focal.dx, focal.dy, 0, 1)
@@ -638,7 +713,10 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
               builder: (context, _) {
                 final t = _touched();
                 RegionFill fill(String c) => _fill(c, t);
-                final count = map.regions.where((r) {
+                final groups = _groups;
+                final count = _l.autoDetail && groups != null
+                    ? groups.regions.where((g) => widget.store.isVisited(_key(g.code)) || t.sgg.contains(g.code) || _photos?.hasPhoto(_key(g.code)) == true).length
+                    : map.regions.where((r) {
                   final f = fill(r.code);
                   return f.amount > 0 ||
                       f.photo != null ||
@@ -653,7 +731,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                     _Header(
                       title: widget.title,
                       visited: count,
-                      total: map.regions.length,
+                      total: _l.autoDetail && groups != null ? groups.regions.length : map.regions.length,
                       unit: _l.unit,
                       layers: widget.layers.map((l) => l.label).toList(),
                       layer: _layer,
@@ -678,7 +756,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                                 key: _viewerKey,
                                 transformationController: _transform,
                                 minScale: 1,
-                                maxScale: 24,
+                                maxScale: _l.maxZoom,
                                 boundaryMargin: const EdgeInsets.all(double.infinity),
                                 child: LayoutBuilder(
                                   builder: (context, c) {
@@ -698,6 +776,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                                             map: map,
                                             groups: _groups,
                                             detailOf: _detailOf,
+                                            groupLabelZoom: _l.groupLabelZoom,
                                             colors: MapColors(accent: accent),
                                             fillOf: fill,
                                             zoom: _zoom,
@@ -738,11 +817,14 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final key = _key(sel.code);
     // 나눠 칠하는 안쪽 지역(읍면동, 나라 안 지역)인지: 바탕 지도에 없는 코드다.
     final isEmd = _map?.byCode(sel.code) == null;
-    final parent = isEmd ? _shapeOf(sel.group) : null;
+    final parent = isEmd
+        ? _shapeOf(sel.group)
+        : (_l.autoDetail && sel.group != null && sel.group != sel.code ? _groups?.byCode(sel.group!) : null);
     // 위 단계 이름을 모두 잇는다(경기도 가평군, 일본 간사이).
     final names = <String>[];
     var up = sel.group;
-    for (var i = 0; up != null && i < 4; i++) {
+    final seen = {sel.code};
+    while (up != null && seen.add(up)) {
       final s = _shapeOf(up) ?? _groups?.byCode(up);
       if (s == null) break;
       names.insert(0, s.name);
@@ -752,12 +834,18 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final ris = isEmd ? (_ri?.risOf(sel.code) ?? const <Ri>[]) : const <Ri>[];
     final riDone = ris.where((r) => widget.store.isVisited(_key(r.code))).length;
     final visited = widget.store.isVisited(key);
-    final canDetail = _l.detailAssetDir != null && (_detailIndex?.containsKey(sel.code) ?? !isEmd);
+    final canDetail =
+        _l.detailAssetDir != null && !_l.autoDetail && (_detailIndex?.containsKey(sel.code) ?? !isEmd);
     final inside = visited || isEmd ? 0 : _insideCount(sel.code);
     // 나눌 수 있는 곳의 안쪽 지역 수(일본 9곳 등). 시도는 세지 않는다.
     final detailTotal = widget.scope == RegionScope.korea && sel.code.length == 2
         ? null
-        : (_detailOf(sel.code)?.regions.length ?? _detailIndex?[sel.code]);
+        : (_detailOf(sel.code)?.regions.length ??
+              _detailIndex?[sel.code] ??
+              (_l.autoDetail && isEmd && _groups?.byCode(sel.code) != null
+                  ? _map?.regions.where((r) => r.group == sel.code).length
+                  : null));
+    final colorIndex = widget.store.colorOf(key);
     final status = visited
         ? '다녀왔어요'
         : riDone > 0
@@ -772,7 +860,9 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       path: path,
       status: status,
       photo: photos?.imageFor(key),
-      swatch: _prefs.accent.color,
+      swatch: colorIndex == null ? _prefs.accent.color : AppColors.accents[colorIndex].color,
+      colorIndex: visited ? (colorIndex ?? _prefs.accentIndex) : null,
+      onPickColor: (i) => widget.store.setColor(key, i == _prefs.accentIndex ? null : i),
       amount: f.amount,
       visited: visited,
       hasPhoto: photos?.hasPhoto(key) ?? false,
@@ -981,6 +1071,8 @@ class _RegionCard extends StatelessWidget {
     required this.status,
     required this.photo,
     required this.swatch,
+    required this.colorIndex,
+    required this.onPickColor,
     required this.amount,
     required this.visited,
     required this.hasPhoto,
@@ -1005,6 +1097,10 @@ class _RegionCard extends StatelessWidget {
   final String status;
   final ui.Image? photo;
   final Color swatch;
+
+  /// 칠한 곳이면 지금 색 번호. 안 칠했으면 null.
+  final int? colorIndex;
+  final ValueChanged<int> onPickColor;
   final double amount;
   final bool visited;
   final bool hasPhoto;
@@ -1108,17 +1204,31 @@ class _RegionCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
+            // 이 지역만 다른 색으로: 누르면 그 색으로 칠한다.
+            Row(
+              key: const Key('region-colors'),
+              children: [
+                for (var i = 0; i < AppColors.accents.length; i++)
+                  _ColorDot(
+                    color: AppColors.accents[i].color,
+                    name: AppColors.accents[i].name,
+                    selected: colorIndex == i,
+                    onTap: () => onPickColor(i),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  // 안 간 곳: 칠하기가 먼저. 다녀온 곳: 사진 동작이 먼저이고 기록 삭제는 떨어뜨려 둔다.
+                  // 안 간 곳: 칠하기가 먼저. 다녀온 곳: 기록 삭제가 맨 왼쪽.
+                  if (visited) _Chip(label: '기록 삭제', onTap: onClear, danger: true),
                   if (!visited) _Chip(label: '칠하기', onTap: onColor, filled: true),
                   if (canPhoto) _Chip(label: hasPhoto ? '사진 바꾸기' : '사진 넣기', onTap: onPhoto),
                   if (hasPhoto) _Chip(label: '사진만 빼기', onTap: onRemovePhoto),
                   if (riLabel != null) _Chip(label: riLabel!, onTap: onRi),
                   if (backLabel != null) _Chip(label: backLabel!, onTap: onBack),
-                  if (visited) ...[const SizedBox(width: 12), _Chip(label: '기록 삭제', onTap: onClear, danger: true)],
                 ],
               ),
             ),
@@ -1158,6 +1268,46 @@ class _RegionCard extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 지역 색 고르기 점. 누르는 자리는 44px, 보이는 점은 26px.
+class _ColorDot extends StatelessWidget {
+  const _ColorDot({required this.color, required this.name, required this.selected, required this.onTap});
+
+  final Color color;
+  final String name;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$name으로 칠하기',
+      excludeSemantics: true,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 22,
+        child: SizedBox(
+          width: 44,
+          height: 36,
+          child: Center(
+            child: Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                border: Border.all(color: selected ? AppColors.ink : Colors.transparent, width: 2),
+              ),
+              child: selected ? const Icon(Icons.check, color: Colors.white, size: 15) : null,
+            ),
+          ),
         ),
       ),
     );
