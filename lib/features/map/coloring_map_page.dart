@@ -103,6 +103,9 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   final _transform = TransformationController();
   final _viewerKey = GlobalKey();
   final _zoom = ValueNotifier<double>(1);
+
+  /// 화면에 보이는 지도 범위. 그리기는 이 범위 안만 한다.
+  final _view = MapView();
   late int _layer = widget.initialLayer;
   RegionShape? _selected;
   PhotoStore? _photos;
@@ -153,6 +156,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     _fly.dispose();
     _transform.dispose();
     _zoom.dispose();
+    _view.dispose();
     super.dispose();
   }
 
@@ -427,8 +431,26 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   // ---------- 화면 이동 ----------
 
   /// 지도 밖 빈 곳이 화면을 차지하지 않게 이동 범위를 지도 테두리에 맞춘다.
+  /// 보이는 범위를 지도 좌표로 구해 [_view]에 알린다.
+  void _updateView() {
+    final size = _viewSize, map = _map;
+    if (size == null || map == null) return;
+    final fit = MapFit(size, map.size);
+    final inv = Matrix4.tryInvert(_transform.value);
+    if (inv == null) return;
+    final local = MatrixUtils.transformRect(inv, Offset.zero & size);
+    final m = Rect.fromLTRB(
+      (local.left - fit.offset.dx) / fit.scale,
+      (local.top - fit.offset.dy) / fit.scale,
+      (local.right - fit.offset.dx) / fit.scale,
+      (local.bottom - fit.offset.dy) / fit.scale,
+    );
+    _view.update(m, _transform.value.getMaxScaleOnAxis());
+  }
+
   void _onTransform() {
     _zoom.value = _transform.value.getMaxScaleOnAxis();
+    _updateView();
     final size = _viewSize, map = _map;
     if (_clamping || size == null || map == null) return;
     final m = _transform.value;
@@ -715,15 +737,22 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                 RegionFill fill(String c) => _fill(c, t);
                 final groups = _groups;
                 final count = _l.autoDetail && groups != null
-                    ? groups.regions.where((g) => widget.store.isVisited(_key(g.code)) || t.sgg.contains(g.code) || _photos?.hasPhoto(_key(g.code)) == true).length
+                    ? groups.regions
+                          .where(
+                            (g) =>
+                                widget.store.isVisited(_key(g.code)) ||
+                                t.sgg.contains(g.code) ||
+                                _photos?.hasPhoto(_key(g.code)) == true,
+                          )
+                          .length
                     : map.regions.where((r) {
-                  final f = fill(r.code);
-                  return f.amount > 0 ||
-                      f.photo != null ||
-                      widget.store.isVisited(_key(r.code)) ||
-                      t.sgg.contains(r.code) ||
-                      t.sido.contains(r.code);
-                }).length;
+                        final f = fill(r.code);
+                        return f.amount > 0 ||
+                            f.photo != null ||
+                            widget.store.isVisited(_key(r.code)) ||
+                            t.sgg.contains(r.code) ||
+                            t.sido.contains(r.code);
+                      }).length;
                 final sel = _selected;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -761,7 +790,13 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                                 child: LayoutBuilder(
                                   builder: (context, c) {
                                     final size = c.biggest;
-                                    _viewSize = size;
+                                    if (_viewSize != size) {
+                                      _viewSize = size;
+                                      _view.rect = null; // 크기가 바뀌면 처음부터 다시 잰다
+                                    }
+                                    if (_view.rect == null) {
+                                      WidgetsBinding.instance.addPostFrameCallback((_) => _updateView());
+                                    }
                                     if (!_placed) WidgetsBinding.instance.addPostFrameCallback((_) => _placeInitial());
                                     return Semantics(
                                       label: '${widget.title} 지도',
@@ -770,19 +805,22 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                                         key: const Key('coloring-map'),
                                         behavior: HitTestBehavior.opaque,
                                         onTapUp: (d) => _onTap(map, d.localPosition, size),
-                                        child: CustomPaint(
-                                          size: size,
-                                          painter: MapPainter(
-                                            map: map,
-                                            groups: _groups,
-                                            detailOf: _detailOf,
-                                            groupLabelZoom: _l.groupLabelZoom,
-                                            colors: MapColors(accent: accent),
-                                            fillOf: fill,
-                                            zoom: _zoom,
-                                            selected: sel,
-                                            textScale: MediaQuery.textScalerOf(context).scale(1),
-                                            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+                                        child: RepaintBoundary(
+                                          child: CustomPaint(
+                                            size: size,
+                                            painter: MapPainter(
+                                              map: map,
+                                              groups: _groups,
+                                              detailOf: _detailOf,
+                                              groupLabelZoom: _l.groupLabelZoom,
+                                              view: _view,
+                                              colors: MapColors(accent: accent),
+                                              fillOf: fill,
+                                              zoom: _zoom,
+                                              selected: sel,
+                                              textScale: MediaQuery.textScalerOf(context).scale(1),
+                                              fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -834,8 +872,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final ris = isEmd ? (_ri?.risOf(sel.code) ?? const <Ri>[]) : const <Ri>[];
     final riDone = ris.where((r) => widget.store.isVisited(_key(r.code))).length;
     final visited = widget.store.isVisited(key);
-    final canDetail =
-        _l.detailAssetDir != null && !_l.autoDetail && (_detailIndex?.containsKey(sel.code) ?? !isEmd);
+    final canDetail = _l.detailAssetDir != null && !_l.autoDetail && (_detailIndex?.containsKey(sel.code) ?? !isEmd);
     final inside = visited || isEmd ? 0 : _insideCount(sel.code);
     // 나눌 수 있는 곳의 안쪽 지역 수(일본 9곳 등). 시도는 세지 않는다.
     final detailTotal = widget.scope == RegionScope.korea && sel.code.length == 2

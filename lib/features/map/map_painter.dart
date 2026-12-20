@@ -41,6 +41,21 @@ class RegionFill {
   final Color? color;
 }
 
+/// 지금 화면에 보이는 지도 범위. 범위를 벗어나거나 배율이 바뀔 때만 알려서 다시 그리게 한다.
+class MapView extends ChangeNotifier {
+  Rect? rect;
+  double zoom = 0;
+
+  /// [visible]: 화면에 보이는 범위(지도 좌표). 둘레에 여유를 두어 조금 움직일 때는 다시 그리지 않는다.
+  void update(Rect visible, double z) {
+    final r = rect;
+    if (z == zoom && r != null && r.contains(visible.topLeft) && r.contains(visible.bottomRight)) return;
+    zoom = z;
+    rect = visible.inflate((visible.width > visible.height ? visible.width : visible.height) * 0.35);
+    notifyListeners();
+  }
+}
+
 /// 지도 한 장을 [size] 안에 맞춰 놓는 변환 (지도 좌표 ↔ 위젯 좌표).
 class MapFit {
   MapFit(Size size, Size mapSize)
@@ -73,7 +88,11 @@ class MapPainter extends CustomPainter {
     this.textScale = 1,
     this.fontFamily,
     this.groupLabelZoom = 2.2,
-  }) : super(repaint: zoom);
+    this.view,
+  }) : super(repaint: view ?? zoom);
+
+  /// 지금 그려야 하는 지도 범위(지도 좌표). 이 밖의 지역은 그리지 않는다. null이면 모두 그린다.
+  final MapView? view;
 
   /// 이 배율보다 작게 보면 위 단계(시도, 나라) 이름을 쓴다.
   final double groupLabelZoom;
@@ -94,10 +113,24 @@ class MapPainter extends CustomPainter {
 
   static final _textCache = <String, (TextPainter, TextPainter)>{};
 
+  // 한 번 그리는 동안 같은 지역의 칠하기 정보와 안쪽 지도를 다시 묻지 않게 담아 둔다.
+  final _fills = <String, RegionFill>{};
+  final _details = <String, RegionMap?>{};
+  Rect? _visible;
+
+  RegionFill _f(String code) => _fills.putIfAbsent(code, () => fillOf(code));
+  RegionMap? _d(String code) => detailOf == null ? null : _details.putIfAbsent(code, () => detailOf!(code));
+  bool _shown(RegionShape r) => _visible == null || _visible!.overlaps(r.bounds);
+
+  static double _side(Rect b) => b.width > b.height ? b.width : b.height;
+
   @override
   void paint(Canvas canvas, Size size) {
     final fit = MapFit(size, map.size);
     final k = fit.scale * zoom.value; // 지도 1단위가 화면에서 몇 px인지
+    _fills.clear();
+    _details.clear();
+    _visible = view?.rect;
     canvas.save();
     canvas.translate(fit.offset.dx, fit.offset.dy);
     canvas.scale(fit.scale);
@@ -108,30 +141,44 @@ class MapPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true;
 
+    // 바탕 땅은 위 단계(시도, 나라) 모양으로 한 번에 칠하고, 칠한 지역만 따로 칠한다.
+    final g = groups;
+    if (g != null) {
+      fill.color = colors.land;
+      for (final r in g.regions) {
+        if (_shown(r)) canvas.drawPath(r.path, fill);
+      }
+    }
     for (final r in map.regions) {
-      _fillRegion(canvas, r, fillOf(r.code), fill);
+      if (!_shown(r)) continue;
+      final f = _f(r.code);
+      if (g == null || f.photo != null || f.amount > 0) _fillRegion(canvas, r, f, fill);
       _paintDetail(canvas, r, k, fill, edge, 0);
     }
 
-    // 땅 사이 경계는 흰 선으로(종이 지도처럼), 상위 경계는 진하게
+    // 땅 사이 경계는 흰 선으로(종이 지도처럼), 상위 경계는 진하게.
+    // 화면에서 아주 작은 지역의 안쪽 선은 생략한다(멀리서 보면 선만 빽빽해진다).
     edge
       ..color = colors.edge
-      ..strokeWidth = (groups == null ? 1.4 : 0.9) / k;
+      ..strokeWidth = (g == null ? 1.4 : 0.9) / k;
     for (final r in map.regions) {
+      if (!_shown(r) || (g != null && _side(r.bounds) * k < 14)) continue;
       canvas.drawPath(r.path, edge);
     }
     edge
-      ..color = colors.groupEdge.withValues(alpha: groups == null ? 0.5 : 0.9)
+      ..color = colors.groupEdge.withValues(alpha: g == null ? 0.5 : 0.9)
       ..strokeWidth = 1.1 / k;
-    for (final g in (groups ?? map).regions) {
-      canvas.drawPath(g.path, edge);
+    for (final r in (g ?? map).regions) {
+      if (_shown(r)) canvas.drawPath(r.path, edge);
     }
 
     // 화면에서 몇 픽셀도 안 되는 섬나라, 작은 나라(바티칸, 투발루 등)는 점으로 보여 준다.
-    for (final r in (groups ?? map).regions) {
-      if (_isTiny(r, k)) {
-        final f = fillOf(r.code);
-        fill.color = f.photo != null ? colors.accent : (f.color != null && f.amount >= 1 ? f.color! : colors.fill(f.amount));
+    for (final r in (g ?? map).regions) {
+      if (_shown(r) && _isTiny(r, k)) {
+        final f = _f(r.code);
+        fill.color = f.photo != null
+            ? colors.accent
+            : (f.color != null && f.amount >= 1 ? f.color! : colors.fill(f.amount));
         canvas.drawCircle(r.bounds.center, 4 / k, fill);
         edge
           ..color = colors.groupEdge
@@ -181,6 +228,11 @@ class MapPainter extends CustomPainter {
     canvas.restore();
   }
 
+  // 이름을 붙일 순서(둘레 여유가 큰 곳 먼저). 지도마다 한 번만 정렬한다.
+  static final _order = Expando<List<RegionShape>>();
+  static List<RegionShape> _byRoom(RegionMap m) =>
+      _order[m] ??= ([...m.regions]..sort((a, b) => b.room.compareTo(a.room)));
+
   void _drawLabels(Canvas canvas, double k) {
     final placed = <Rect>[];
     // 많이 축소했을 때(시군구 지도) 시도 이름만 크게 쓴다.
@@ -190,36 +242,36 @@ class MapPainter extends CustomPainter {
       if (sel != null && map.byCode(sel.code) != null) {
         _label(canvas, k, sel, placed, size: 12, weight: FontWeight.w700, kind: _kind(sel.code), force: true);
       }
-      for (final r in [...map.regions]..sort((a, b) => b.room.compareTo(a.room))) {
-        if (r.code == sel?.code || _kind(r.code) == 0) continue;
+      for (final r in _byRoom(map)) {
+        if (r.code == sel?.code || !_shown(r) || _kind(r.code) == 0) continue;
         _label(canvas, k, r, placed, size: 11.5, weight: FontWeight.w600, kind: _kind(r.code));
       }
-      for (final g in groups!.regions) {
-        _label(canvas, k, g, placed, size: 13, weight: FontWeight.w700, kind: 0);
+      for (final g in _byRoom(groups!)) {
+        if (_shown(g)) _label(canvas, k, g, placed, size: 13, weight: FontWeight.w700, kind: 0);
       }
       return;
     }
     // 나눠 칠하는 곳은 읍면동 이름을 먼저(자리가 날 때만)
     for (final r in map.regions) {
-      if (detailOf?.call(r.code) == null) continue;
+      if (!_shown(r) || _d(r.code) == null) continue;
       for (final e in _leaves(r).toList()..sort((a, b) => b.room.compareTo(a.room))) {
-        _label(canvas, k, e, placed, size: 11, weight: FontWeight.w500, kind: _kind(e.code));
+        if (_shown(e)) _label(canvas, k, e, placed, size: 11, weight: FontWeight.w500, kind: _kind(e.code));
       }
     }
-    for (final r in [...map.regions]..sort((a, b) => b.room.compareTo(a.room))) {
-      if (detailOf?.call(r.code) != null) continue; // 읍면동 이름을 대신 쓴다
+    for (final r in _byRoom(map)) {
+      if (!_shown(r) || _d(r.code) != null) continue; // 읍면동 이름을 대신 쓴다
       _label(canvas, k, r, placed, size: 12.5, weight: FontWeight.w600, kind: _kind(r.code));
     }
   }
 
   /// 나눠 칠하는 지역 안쪽을 그린다. 안쪽 지역도 나눴으면 한 단계 더 들어간다.
   void _paintDetail(Canvas canvas, RegionShape r, double k, Paint fill, Paint edge, int depth) {
-    final detail = depth < 3 ? detailOf?.call(r.code) : null;
+    final detail = depth < 3 ? _d(r.code) : null;
     if (detail == null) return;
-    canvas.save();
-    canvas.clipPath(r.path);
+    // 안쪽 경계는 바깥 경계와 같은 자료에서 만들어 딱 맞으므로 잘라 내기(clip) 없이 그린다.
     for (final e in detail.regions) {
-      final f = fillOf(e.code);
+      if (!_shown(e)) continue;
+      final f = _f(e.code);
       if (f.photo != null || f.amount > 0) _fillRegion(canvas, e, f, fill);
       _paintDetail(canvas, e, k, fill, edge, depth + 1);
     }
@@ -227,14 +279,13 @@ class MapPainter extends CustomPainter {
       ..strokeWidth = (depth == 0 ? 0.6 : 0.45) / k
       ..color = colors.edge.withValues(alpha: 0.9);
     for (final e in detail.regions) {
-      canvas.drawPath(e.path, edge);
+      if (_shown(e) && _side(e.bounds) * k >= 4) canvas.drawPath(e.path, edge);
     }
-    canvas.restore();
   }
 
   /// 이름을 붙일 가장 안쪽 지역들.
   Iterable<RegionShape> _leaves(RegionShape r, [int depth = 0]) sync* {
-    final d = depth < 3 ? detailOf?.call(r.code) : null;
+    final d = depth < 3 ? _d(r.code) : null;
     if (d == null) {
       yield r;
       return;
@@ -245,7 +296,7 @@ class MapPainter extends CustomPainter {
   }
 
   int _kind(String code) {
-    final f = fillOf(code);
+    final f = _f(code);
     return f.photo != null ? 2 : (f.amount >= 1 ? 1 : 0);
   }
 
@@ -259,6 +310,8 @@ class MapPainter extends CustomPainter {
     required int kind,
     bool force = false,
   }) {
+    // 글자 두 자도 못 들어갈 만큼 좁으면 글자 크기를 재지 않고 넘어간다.
+    if (!force && r.room * k * 4.2 < size * textScale * 2) return;
     final (fg, halo) = _text(r.name, size * textScale, weight, kind);
     final w = fg.width, h = fg.height;
     // 이름 위치 둘레 여유(room)가 글자보다 충분히 커야 이름을 쓴다.
