@@ -1824,8 +1824,9 @@ class _VisitSheetState extends State<_VisitSheet> {
     final searching = _q.trim().isNotEmpty;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+      // 목록이 짧아도 화면 대부분을 차지하게 연다(작게 열리면 보기 힘들다).
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.88 - MediaQuery.viewInsetsOf(context).bottom,
         child: FutureBuilder<List<_Visit>>(
           future: searching ? _found : _visits,
           builder: (context, snap) {
@@ -1833,7 +1834,6 @@ class _VisitSheetState extends State<_VisitSheet> {
             final all = searching ? data : data?.where((v) => _top == null || v.top == _top).toList();
             final list = searching ? data : all?.where((v) => v.level == _level).toList();
             return Column(
-              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
@@ -1943,7 +1943,7 @@ class _VisitSheetState extends State<_VisitSheet> {
                     ),
                   )
                 else
-                  Flexible(child: searching ? _flat(list) : _grouped(list)),
+                  Expanded(child: searching ? _flat(list) : _grouped(list)),
                 SizedBox(height: MediaQuery.paddingOf(context).bottom + 8),
               ],
             );
