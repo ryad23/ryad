@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -46,6 +48,21 @@ Future<void> tapRegion(WidgetTester tester, RegionMap map, String code) async {
   final screen = local * m.getMaxScaleOnAxis() + Offset(m.storage[12], m.storage[13]);
   await tester.tapAt(tester.getTopLeft(find.byType(InteractiveViewer)) + screen);
   await tester.pump();
+}
+
+/// 지도를 [code] 지역 가운데로 [z]배 확대한다(확대하면 안쪽 지역이 저절로 보인다).
+Future<void> zoomAt(WidgetTester tester, RegionMap map, String code, double z) async {
+  final view = find.byKey(const Key('coloring-map'));
+  final fit = MapFit(tester.getSize(view), map.size);
+  final target = fit.toLocal(map[code]!.label);
+  final center = tester.getSize(view).center(Offset.zero);
+  tester.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!.value = Matrix4.identity()
+    ..translateByDouble(center.dx - target.dx * z, center.dy - target.dy * z, 0, 1)
+    ..scaleByDouble(z, z, 1, 1);
+  for (var i = 0; i < 50; i++) {
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+  }
 }
 
 void main() {
@@ -172,6 +189,12 @@ void main() {
 
     Future<VisitStore> pumpKorea(WidgetTester tester, {Future<File?> Function()? pick}) async {
       final store = await VisitStore.load();
+      // 확대하면 읽는 자산을 미리 캐시한다(테스트 시계 안에서 큰 파일 읽기가 멈추지 않게).
+      await tester.runAsync(() async {
+        for (final a in ['index', '11110', '41820']) {
+          await rootBundle.loadString('assets/maps/emd/$a.json');
+        }
+      });
       await tester.pumpWidget(
         MaterialApp(
           home: ColoringMapPage(
@@ -250,19 +273,16 @@ void main() {
       expect(find.textContaining('강남구', findRichText: true), findsWidgets);
     });
 
-    testWidgets('읍면동으로 나누면 그 안을 따로 칠한다', (tester) async {
+    testWidgets('확대하면 읍면동이 저절로 보이고 따로 칠한다', (tester) async {
       final store = await pumpKorea(tester);
       await tester.tap(find.text('시군구'));
       await waitFor(tester, find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true));
       await tapRegion(tester, sgg, '11110');
-      await tester.tap(find.byKey(const Key('detail-switch')));
+      expect(find.byKey(const Key('detail-switch')), findsNothing); // 나누기 스위치가 없다
+      await tester.tap(find.byTooltip('닫기').first);
       await tester.pump();
-      expect(prefs.isDetailed('11110'), isTrue);
+      await zoomAt(tester, sgg, '11110', 30);
       final emd = loadMap('assets/maps/emd/11110.json');
-      for (var i = 0; i < 50; i++) {
-        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
-        await tester.pump();
-      }
       await tapRegion(tester, emd, 'H1111053000'); // 사직동
       await tester.tap(find.text('칠하기'));
       await tester.pump();
@@ -273,12 +293,9 @@ void main() {
 
     testWidgets('읍면에서 리를 고르면 기록된다', (tester) async {
       final store = await pumpKorea(tester);
-      await prefs.setDetailed('41820', true); // 가평군
       await tester.tap(find.text('시군구'));
-      for (var i = 0; i < 60; i++) {
-        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
-        await tester.pump();
-      }
+      await waitFor(tester, find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true));
+      await zoomAt(tester, sgg, '41820', 8); // 가평군
       final emd = loadMap('assets/maps/emd/41820.json');
       await tapRegion(tester, emd, 'H4182025000'); // 가평읍: 고르기만
       expect(store.isVisited('korea:H4182025000'), isFalse);

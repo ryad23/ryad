@@ -24,6 +24,7 @@ class WorldMapScreen extends StatelessWidget {
       detailAssetDir: detailDir,
       detailUnit: '지역',
       autoDetail: true,
+      countGroups: true,
       maxZoom: 160,
       groupLabelZoom: 4,
     ),

@@ -28,6 +28,8 @@ class MapLayer {
     this.detailUnit = '읍면동',
     this.detailHint = '',
     this.autoDetail = false,
+    this.autoDetailPx = 120,
+    this.countGroups = false,
     this.maxZoom = 24,
     this.groupLabelZoom = 2.2,
   });
@@ -54,6 +56,12 @@ class MapLayer {
   /// 스위치 없이, 확대해서 지역이 화면에 크게 보이면 저절로 안쪽 지역까지 보여 준다(해외).
   /// 이때 진행률은 위 단계(나라) 수로 센다.
   final bool autoDetail;
+
+  /// 지역이 화면에서 이만큼(px) 커지면 안쪽 지역을 보여 준다.
+  final double autoDetailPx;
+
+  /// 위 단계(나라)를 한 곳으로 센다. 진행률은 나라 수로, 지역에서 나라 전체 보기로 갈 수 있다(해외).
+  final bool countGroups;
 
   /// 가장 크게 확대할 수 있는 배율.
   final double maxZoom;
@@ -179,7 +187,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final r = _shapeOf(code), size = _viewSize, map = _map;
     if (r == null || size == null || map == null) return null;
     final k = MapFit(size, map.size).scale * _zoom.value;
-    if (r.bounds.longestSide * k < 120) return null; // 화면에서 충분히 클 때만
+    if (r.bounds.longestSide * k < l.autoDetailPx) return null; // 화면에서 충분히 클 때만
     final m = _maps[_detailAsset(code)];
     if (m == null) _requestDetail(code);
     return m;
@@ -554,16 +562,21 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       } else {
         final g = _groups?.byCode(code); // 시군구 지도에서 시도를, 해외 지도에서 나라를 고른 경우
         bounds = g?.bounds;
-        if (_l.autoDetail) target = g;
+        if (_l.countGroups) target = g;
       }
       if (parent != null) {
         // 찾은 곳이 나눠 칠하기를 켜지 않은 곳 안에 있으면 켜서 바로 고를 수 있게 한다.
-        if (_detailOf(parent) == null && (_detailIndex?.containsKey(parent) ?? true) && _l.detailAssetDir != null) {
+        if (_l.autoDetail) {
+          await _ensureDetail(parent);
+          if (!mounted) return;
+        } else if (_detailOf(parent) == null &&
+            (_detailIndex?.containsKey(parent) ?? true) &&
+            _l.detailAssetDir != null) {
           await _prefs.setDetailed(parent, true);
           await _loadLayer();
           if (!mounted) return;
         }
-        final d = _detailOf(parent);
+        final d = _l.autoDetail ? _maps[_detailAsset(parent)] : _detailOf(parent);
         target = (inner == null ? null : d?.byCode(inner)) ?? map.byCode(parent);
         bounds = target?.bounds;
       }
@@ -623,7 +636,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     if (map == null) return '';
     final t = _touched();
     final groups = _groups;
-    if (_l.autoDetail && groups != null) {
+    if (_l.countGroups && groups != null) {
       final g = groups.regions.where((r) => widget.store.isVisited(_key(r.code)) || t.sgg.contains(r.code)).length;
       return '${_l.unit} $g곳에 남긴 기록이에요.';
     }
@@ -736,7 +749,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                 final t = _touched();
                 RegionFill fill(String c) => _fill(c, t);
                 final groups = _groups;
-                final count = _l.autoDetail && groups != null
+                final count = _l.countGroups && groups != null
                     ? groups.regions
                           .where(
                             (g) =>
@@ -760,7 +773,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                     _Header(
                       title: widget.title,
                       visited: count,
-                      total: _l.autoDetail && groups != null ? groups.regions.length : map.regions.length,
+                      total: _l.countGroups && groups != null ? groups.regions.length : map.regions.length,
                       unit: _l.unit,
                       layers: widget.layers.map((l) => l.label).toList(),
                       layer: _layer,
@@ -857,7 +870,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final isEmd = _map?.byCode(sel.code) == null;
     final parent = isEmd
         ? _shapeOf(sel.group)
-        : (_l.autoDetail && sel.group != null && sel.group != sel.code ? _groups?.byCode(sel.group!) : null);
+        : (_l.countGroups && sel.group != null && sel.group != sel.code ? _groups?.byCode(sel.group!) : null);
     // 위 단계 이름을 모두 잇는다(경기도 가평군, 일본 간사이).
     final names = <String>[];
     var up = sel.group;
@@ -879,7 +892,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
         ? null
         : (_detailOf(sel.code)?.regions.length ??
               _detailIndex?[sel.code] ??
-              (_l.autoDetail && isEmd && _groups?.byCode(sel.code) != null
+              (_l.countGroups && isEmd && _groups?.byCode(sel.code) != null
                   ? _map?.regions.where((r) => r.group == sel.code).length
                   : null));
     final colorIndex = widget.store.colorOf(key);

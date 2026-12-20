@@ -8,6 +8,7 @@
 - LIST.txt    : 법정동코드 목록 (`코드 | 구분 | 이름 | 전체주소`).
 - 결과:
   OUT_DIR/emd/<sgg>.json  지역 코드는 "H"+행정동코드(10자리), group 은 sgg.
+  OUT_DIR/emd/index.json  {sgg: 읍면동 수}
   OUT_DIR/ri.json         {sgg: {읍면 행정동코드: [["L"+리 코드, 리 이름], ...]}}
 """
 import json
@@ -70,6 +71,9 @@ def main():
                    'width': W, 'height': H, 'regions': regions},
                   open(os.path.join(out_dir, 'emd', f'{sgg}.json'), 'w', encoding='utf-8'),
                   ensure_ascii=False, separators=(',', ':'))
+    # 앱이 확대할 때 읍면동을 보여 줄 수 있는 시군구와 그 읍면동 수.
+    json.dump({k: len(v) for k, v in sorted(by_sgg.items())}, open(os.path.join(out_dir, 'emd', 'index.json'), 'w'),
+              separators=(',', ':'))
 
     # 리 색인: 법정 읍·면과 같은 이름의 행정 읍·면에 붙인다.
     rows = {}

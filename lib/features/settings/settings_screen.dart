@@ -4,8 +4,6 @@ import '../../core/storage/map_prefs.dart';
 import '../../core/storage/photo_store.dart';
 import '../../core/storage/visit_store.dart';
 import '../../core/theme/app_theme.dart';
-import '../korea_map/korea_map_screen.dart';
-import '../map/region_shape.dart';
 
 /// 설정. 같은 종류의 항목은 카드 없이 줄을 맞춰 나열한다.
 class SettingsScreen extends StatefulWidget {
@@ -19,8 +17,6 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   PhotoStore? _photos;
-  RegionMap? _sgg;
-  RegionMap? _sido;
 
   @override
   void initState() {
@@ -30,12 +26,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (mounted) setState(() => _photos = p);
         })
         .catchError((Object _) {});
-    RegionMap.loadAsset(KoreaMapScreen.sggAsset).then((m) {
-      if (mounted) setState(() => _sgg = m);
-    });
-    RegionMap.loadAsset(KoreaMapScreen.sidoAsset).then((m) {
-      if (mounted) setState(() => _sido = m);
-    });
   }
 
   Future<void> _confirmClear(String prefix, String label, String other, int records, int photos) async {
@@ -80,7 +70,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: ListenableBuilder(
           listenable: Listenable.merge([store, prefs, ?_photos]),
           builder: (context, _) {
-            final detailed = prefs.detailed.where((c) => int.tryParse(c) != null).toList()..sort(); // 해외는 저절로 나눠 보인다
             return ListView(
               padding: const EdgeInsets.fromLTRB(0, 12, 0, 32),
               children: [
@@ -108,16 +97,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   padding: EdgeInsets.fromLTRB(20, 4, 20, 0),
                   child: Text('사진 없는 지역의 색이 함께 바뀌어요.', style: TextStyle(fontSize: 13, color: AppColors.muted)),
                 ),
-                // 국내 시군구 중 읍면동별로 칠하는 곳만 보인다(해외는 확대하면 저절로 나눠 보인다).
-                if (detailed.isNotEmpty) ...[
-                  const _Section('읍면동별로 칠하는 곳'),
-                  for (final code in detailed)
-                    _Row(
-                      title: _sgg?.byCode(code)?.name ?? code,
-                      subtitle: '${_sido?.byCode(_sgg?.byCode(code)?.group ?? '')?.name ?? '국내'}, 읍면동별로 표시',
-                      trailing: TextButton(onPressed: () => prefs.setDetailed(code, false), child: const Text('합쳐 보기')),
-                    ),
-                ],
                 const _Section('기록'),
                 _clearRow('korea:', '국내', '해외'),
                 _clearRow('world:', '해외', '국내'),
@@ -161,17 +140,16 @@ class _Section extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.title, this.subtitle, this.trailing, this.onTap, this.danger = false});
+  const _Row({required this.title, this.subtitle, this.onTap, this.danger = false});
 
   final String title;
   final String? subtitle;
-  final Widget? trailing;
   final VoidCallback? onTap;
   final bool danger;
 
   @override
   Widget build(BuildContext context) {
-    final enabled = onTap != null || trailing != null;
+    final enabled = onTap != null;
     return InkWell(
       onTap: onTap,
       child: Container(
@@ -204,7 +182,6 @@ class _Row extends StatelessWidget {
                 ],
               ),
             ),
-            ?trailing,
           ],
         ),
       ),

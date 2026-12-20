@@ -21,7 +21,10 @@ class KoreaMapScreen extends StatelessWidget {
       unit: '시군구',
       groupAsset: sidoAsset,
       detailAssetDir: 'assets/maps/emd',
-      detailHint: '{name} 읍면동별로 칠해요. 읍과 면에서는 리도 고를 수 있어요.',
+      // 확대해서 시군구가 화면에 크게 보이면 읍면동이 저절로 보인다.
+      autoDetail: true,
+      autoDetailPx: 90,
+      maxZoom: 40,
     ),
   ];
 

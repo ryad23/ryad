@@ -66,6 +66,8 @@ def main():
     out += [[c, n, sido.get(c[:2], '')] for c, n in sggn.items()]
     emdn = {}
     for f in sorted(os.listdir(os.path.join(root, 'emd'))):
+        if f == 'index.json':
+            continue
         code = f[:-5]
         for r in load(os.path.join(root, 'emd', f))['regions']:
             emdn[r['code']] = r['name']
