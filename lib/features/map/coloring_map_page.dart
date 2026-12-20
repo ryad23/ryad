@@ -694,6 +694,18 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     _zoomToBounds(bounds);
   }
 
+  /// 사진을 화면 가득 크게 본다(두 손가락으로 확대).
+  void _viewPhoto(String title, String key) {
+    final file = _photos?.fileFor(key);
+    if (file == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => _PhotoView(title: title, file: file),
+      ),
+    );
+  }
+
   Future<void> _openVisits({bool search = false}) async {
     final code = await showModalBottomSheet<String>(
       context: context,
@@ -1120,6 +1132,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       path: path,
       status: status,
       photo: photos?.imageFor(key),
+      onViewPhoto: () => _viewPhoto(sel.name, key),
       swatch: colorIndex == null ? _prefs.accent.color : AppColors.accents[colorIndex].color,
       colorIndex: visited ? (colorIndex ?? _prefs.accentIndex) : null,
       onPickColor: (i) => widget.store.setColor(key, i == _prefs.accentIndex ? null : i),
@@ -1334,6 +1347,7 @@ class _RegionCard extends StatelessWidget {
     required this.path,
     required this.status,
     required this.photo,
+    required this.onViewPhoto,
     required this.swatch,
     required this.colorIndex,
     required this.onPickColor,
@@ -1357,6 +1371,8 @@ class _RegionCard extends StatelessWidget {
   });
 
   /// false면 색과 칠하기, 사진 버튼을 숨긴다(리 탭의 읍면).
+  /// 작은 사진을 누르면 크게 본다
+  final VoidCallback onViewPhoto;
   final bool paintable;
   final String title;
   final String path;
@@ -1419,12 +1435,20 @@ class _RegionCard extends StatelessWidget {
                 Row(
                   children: [
                     if (photo != null) ...[
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: SizedBox(
-                          width: 52,
-                          height: 52,
-                          child: RawImage(image: photo, fit: BoxFit.cover),
+                      Semantics(
+                        button: true,
+                        label: '사진 크게 보기',
+                        child: GestureDetector(
+                          key: const Key('photo-thumb'),
+                          onTap: onViewPhoto,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: SizedBox(
+                              width: 52,
+                              height: 52,
+                              child: RawImage(image: photo, fit: BoxFit.cover),
+                            ),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -2017,6 +2041,29 @@ class _VisitSheetState extends State<_VisitSheet> {
     }
     return ListView(shrinkWrap: true, children: items);
   }
+}
+
+class _PhotoView extends StatelessWidget {
+  const _PhotoView({required this.title, required this.file});
+
+  final String title;
+  final File file;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.black,
+    appBar: AppBar(
+      backgroundColor: Colors.black,
+      foregroundColor: Colors.white,
+      title: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+      leading: IconButton(icon: const Icon(Icons.close), tooltip: '닫기', onPressed: () => Navigator.pop(context)),
+    ),
+    body: InteractiveViewer(
+      key: const Key('photo-view'),
+      maxScale: 8,
+      child: Center(child: Image.file(file, fit: BoxFit.contain)),
+    ),
+  );
 }
 
 class _TopRow extends StatelessWidget {

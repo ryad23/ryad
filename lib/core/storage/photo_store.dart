@@ -50,6 +50,9 @@ class PhotoStore extends ChangeNotifier {
 
   bool hasPhoto(String key) => _files.containsKey(key);
 
+  /// 원본 크기로 볼 때 쓰는 사진 파일
+  File? fileFor(String key) => _files.containsKey(key) ? File('${_dir.path}/${_files[key]}') : null;
+
   Set<String> get keys => Set.unmodifiable(_files.keys);
 
   /// 디코딩된 사진. 아직 없으면 null을 주고 뒤에서 읽은 다음 알린다.

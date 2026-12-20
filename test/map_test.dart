@@ -450,6 +450,18 @@ void main() {
       expect(photos.hasPhoto('korea:11110'), isTrue);
       expect(find.text('사진 바꾸기'), findsOneWidget);
 
+      // 작은 사진을 누르면 크게 본다
+      for (var i = 0; i < 10 && find.byKey(const Key('photo-thumb')).evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+      await tester.tap(find.byKey(const Key('photo-thumb')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('photo-view')), findsOneWidget);
+      await tester.tap(find.byTooltip('닫기').last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('photo-view')), findsNothing);
+
       await tapRegion(tester, sgg, '11110'); // 다시 누르면 선택만 풀리고 기록은 그대로
       expect(find.byKey(const Key('selection-panel')), findsNothing);
       expect(store.isVisited('korea:11110'), isTrue);
