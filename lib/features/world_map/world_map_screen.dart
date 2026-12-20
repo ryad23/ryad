@@ -19,7 +19,7 @@ class WorldMapScreen extends StatelessWidget {
 
   /// 단계별 탭: 나라, 지역(주, 도, 도도부현), 세부 지역(시정촌, 카운티. 확대하면 보인다).
   static const layers = [
-    MapLayer(label: '나라', asset: asset, unit: '나라', maxZoom: 60, groupLabelZoom: 99, showBack: false),
+    MapLayer(label: '나라', asset: asset, unit: '나라', maxZoom: 60, groupLabelZoom: 99, showBack: false, wrapX: true),
     MapLayer(
       label: '지역',
       asset: regionsAsset,
@@ -36,6 +36,7 @@ class WorldMapScreen extends StatelessWidget {
       groupLabelZoom: 4,
       adaptiveGroupLabels: true,
       showBack: false,
+      wrapX: true,
     ),
     MapLayer(
       label: '세부',
@@ -51,6 +52,7 @@ class WorldMapScreen extends StatelessWidget {
       groupLabelZoom: 4,
       adaptiveGroupLabels: true,
       showBack: false,
+      wrapX: true,
     ),
   ];
 

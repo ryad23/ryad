@@ -89,8 +89,12 @@ class MapPainter extends CustomPainter {
     this.fontFamily,
     this.groupLabelZoom = 2.2,
     this.adaptiveGroupLabels = false,
+    this.wrapX = false,
     this.view,
   }) : super(repaint: view ?? zoom);
+
+  /// true면 좌우로 끝없이 이어 그린다(세계지도). 보이는 범위에 걸치는 만큼 지도를 옆으로 되풀이한다.
+  final bool wrapX;
 
   /// true면 위 단계(나라)마다 따로 정한다: 화면에서 작게 보이는 나라는 나라 이름을, 크게 확대한 나라는 그 안 지역 이름을 쓴다.
   final bool adaptiveGroupLabels;
@@ -140,7 +144,23 @@ class MapPainter extends CustomPainter {
     canvas.save();
     canvas.translate(fit.offset.dx, fit.offset.dy);
     canvas.scale(fit.scale);
+    final vis = _visible;
+    if (!wrapX || vis == null) {
+      _paintOnce(canvas, k);
+    } else {
+      final w = map.size.width;
+      for (var n = (vis.left / w).floor(); n * w < vis.right; n++) {
+        canvas.save();
+        canvas.translate(n * w, 0);
+        _visible = vis.shift(Offset(-n * w, 0));
+        _paintOnce(canvas, k);
+        canvas.restore();
+      }
+    }
+    canvas.restore();
+  }
 
+  void _paintOnce(Canvas canvas, double k) {
     final fill = Paint()..isAntiAlias = true;
     final edge = Paint()
       ..style = PaintingStyle.stroke
@@ -209,7 +229,6 @@ class MapPainter extends CustomPainter {
     }
 
     _drawLabels(canvas, k);
-    canvas.restore();
   }
 
   bool _isTiny(RegionShape r, double k) =>

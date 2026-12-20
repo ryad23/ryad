@@ -34,6 +34,7 @@ class MapLayer {
     this.maxZoom = 24,
     this.groupLabelZoom = 2.2,
     this.adaptiveGroupLabels = false,
+    this.wrapX = false,
     this.level = 0,
     this.detailAlways = false,
     this.detailCodesAsset,
@@ -97,6 +98,9 @@ class MapLayer {
 
   /// 나라마다 화면 크기에 따라 나라 이름 또는 그 안 지역 이름을 쓴다(해외).
   final bool adaptiveGroupLabels;
+
+  /// 좌우로 끝없이 이어지는 지도(세계지도)
+  final bool wrapX;
 }
 
 /// 색칠지도 화면.
@@ -428,7 +432,11 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
 
   void _onTap(RegionMap map, Offset local, Size size) {
     final fit = MapFit(size, map.size);
-    final p = fit.toMap(local);
+    var p = fit.toMap(local);
+    if (_l.wrapX) {
+      final w = map.size.width;
+      p = Offset(p.dx - (p.dx / w).floor() * w, p.dy);
+    }
     // 화면에서 손가락 크기(약 14px) 안이면 작은 지역도 잡히게 한다.
     // 이미 고른 곳이 있으면 빈 곳(바다)을 눌렀을 때 바로 풀리도록 정확히 누른 곳만 본다.
     final tol = _selected == null ? 14 / (fit.scale * _zoom.value) : 0.0;
@@ -529,7 +537,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       return t.clamp(view - b, -a);
     }
 
-    final tx = clampAxis(m.storage[12], r.left, r.right, size.width);
+    final tx = _l.wrapX ? m.storage[12] : clampAxis(m.storage[12], r.left, r.right, size.width);
     final ty = clampAxis(m.storage[13], r.top, r.bottom, size.height);
     if ((tx - m.storage[12]).abs() > 0.01 || (ty - m.storage[13]).abs() > 0.01) {
       _clamping = true;
@@ -561,6 +569,15 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   }
 
   void _flyTo(Matrix4 target) {
+    final size = _viewSize, map = _map;
+    if (_l.wrapX && size != null && map != null) {
+      // 좌우로 이어진 지도에서는 지금 보는 쪽에 가장 가까운 같은 곳으로 간다
+      final fit = MapFit(size, map.size);
+      double centerX(Matrix4 m) =>
+          ((size.width / 2 - m.storage[12]) / m.getMaxScaleOnAxis() - fit.offset.dx) / fit.scale;
+      final n = ((centerX(_transform.value) - centerX(target)) / map.size.width).round();
+      target = target.clone()..storage[12] -= n * map.size.width * fit.scale * target.getMaxScaleOnAxis();
+    }
     _flyTween = Matrix4Tween(begin: _transform.value.clone(), end: target);
     _fly.forward(from: 0);
   }
@@ -959,52 +976,64 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                           Positioned.fill(
                             child: ColoredBox(
                               color: AppColors.sea,
-                              child: InteractiveViewer(
-                                key: _viewerKey,
-                                transformationController: _transform,
-                                minScale: 1,
-                                maxScale: _l.maxZoom,
-                                boundaryMargin: const EdgeInsets.all(double.infinity),
-                                child: LayoutBuilder(
-                                  builder: (context, c) {
-                                    final size = c.biggest;
-                                    if (_viewSize != size) {
-                                      _viewSize = size;
-                                      _view.rect = null; // 크기가 바뀌면 처음부터 다시 잰다
-                                    }
-                                    if (_view.rect == null) {
-                                      WidgetsBinding.instance.addPostFrameCallback((_) => _updateView());
-                                    }
-                                    if (!_placed) WidgetsBinding.instance.addPostFrameCallback((_) => _placeInitial());
-                                    return Semantics(
-                                      label: '${widget.title} 지도',
-                                      hint: '지도에서 지역을 고른 뒤 칠하기를 누르세요.',
-                                      child: GestureDetector(
-                                        key: const Key('coloring-map'),
-                                        behavior: HitTestBehavior.opaque,
-                                        onTapUp: (d) => _onTap(map, d.localPosition, size),
-                                        child: RepaintBoundary(
-                                          child: CustomPaint(
-                                            size: size,
-                                            painter: MapPainter(
-                                              map: map,
-                                              groups: _groups,
-                                              detailOf: _detailOf,
-                                              groupLabelZoom: _l.groupLabelZoom,
-                                              adaptiveGroupLabels: _l.adaptiveGroupLabels,
-                                              view: _view,
-                                              colors: MapColors(accent: accent),
-                                              fillOf: fill,
-                                              zoom: _zoom,
-                                              selected: sel,
-                                              textScale: MediaQuery.textScalerOf(context).scale(1),
-                                              fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+                              // 좌우로 이어 그린 지도는 가운데 한 장 밖도 누를 수 있게 지도 바깥에서 누른 곳을 받는다.
+                              child: GestureDetector(
+                                onTapUp: !_l.wrapX
+                                    ? null
+                                    : (d) {
+                                        final size = _viewSize;
+                                        if (size != null) _onTap(map, _transform.toScene(d.localPosition), size);
+                                      },
+                                child: InteractiveViewer(
+                                  key: _viewerKey,
+                                  transformationController: _transform,
+                                  minScale: 1,
+                                  maxScale: _l.maxZoom,
+                                  boundaryMargin: const EdgeInsets.all(double.infinity),
+                                  child: LayoutBuilder(
+                                    builder: (context, c) {
+                                      final size = c.biggest;
+                                      if (_viewSize != size) {
+                                        _viewSize = size;
+                                        _view.rect = null; // 크기가 바뀌면 처음부터 다시 잰다
+                                      }
+                                      if (_view.rect == null) {
+                                        WidgetsBinding.instance.addPostFrameCallback((_) => _updateView());
+                                      }
+                                      if (!_placed) {
+                                        WidgetsBinding.instance.addPostFrameCallback((_) => _placeInitial());
+                                      }
+                                      return Semantics(
+                                        label: '${widget.title} 지도',
+                                        hint: '지도에서 지역을 고른 뒤 칠하기를 누르세요.',
+                                        child: GestureDetector(
+                                          key: const Key('coloring-map'),
+                                          behavior: HitTestBehavior.opaque,
+                                          onTapUp: _l.wrapX ? null : (d) => _onTap(map, d.localPosition, size),
+                                          child: RepaintBoundary(
+                                            child: CustomPaint(
+                                              size: size,
+                                              painter: MapPainter(
+                                                map: map,
+                                                groups: _groups,
+                                                detailOf: _detailOf,
+                                                groupLabelZoom: _l.groupLabelZoom,
+                                                adaptiveGroupLabels: _l.adaptiveGroupLabels,
+                                                wrapX: _l.wrapX,
+                                                view: _view,
+                                                colors: MapColors(accent: accent),
+                                                fillOf: fill,
+                                                zoom: _zoom,
+                                                selected: sel,
+                                                textScale: MediaQuery.textScalerOf(context).scale(1),
+                                                fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    );
-                                  },
+                                      );
+                                    },
+                                  ),
                                 ),
                               ),
                             ),
