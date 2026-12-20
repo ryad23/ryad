@@ -109,9 +109,27 @@ void main() {
       expect(sgg.hitTest(insidePoint(jongno), tolerance: sgg['11140']!.bounds.longestSide * 3)?.code, '11110');
     });
 
+    test('나라 안 지역을 한 번 더 나눈 파일은 그 지역에 속한다', () {
+      final counts = (jsonDecode(File('assets/maps/adm1/index.json').readAsStringSync()) as Map).cast<String, int>();
+      final nested = counts.keys.where((c) => c.contains('-')).toList();
+      expect(nested, containsAll(['JPN-1', 'USA-43'])); // 간사이, 캘리포니아
+      for (final c in nested) {
+        final up = loadMap('assets/maps/adm1/${c.substring(0, c.lastIndexOf('-'))}.json');
+        expect(up[c], isNotNull, reason: c);
+        final m = loadMap('assets/maps/adm1/$c.json');
+        expect(m.size, world.size, reason: c);
+        expect(m.regions.length, counts[c], reason: c);
+        expect(m.regions.map((r) => r.name).toSet().length, m.regions.length, reason: '$c 이름 중복');
+        for (final r in m.regions) {
+          expect(r.group, c);
+          expect(r.code.startsWith('$c-'), isTrue, reason: r.code);
+        }
+      }
+    });
+
     test('나라 안 지역 파일은 그 나라에 속하고 크게 나뉘어 있다', () {
       final counts = (jsonDecode(File('assets/maps/adm1/index.json').readAsStringSync()) as Map).cast<String, int>();
-      final index = counts.keys.toList();
+      final index = counts.keys.where((c) => !c.contains('-')).toList();
       expect(index, containsAll(['USA', 'JPN', 'CHN', 'FRA', 'THA', 'VNM']));
       expect(index, isNot(contains('KOR'))); // 국내 탭이 따로 있어서 나누지 않는다
       for (final c in index) {
@@ -305,6 +323,35 @@ void main() {
       await tester.pump();
       expect(store.isVisited('world:${kanto.code}'), isTrue);
       expect(find.text('일본 전체 보기'), findsOneWidget);
+
+      // 간토 안을 도도부현으로 한 번 더 나눈다
+      await tester.tap(find.byKey(const Key('detail-switch')));
+      await tester.pump();
+      expect(prefs.isDetailed(kanto.code), isTrue);
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      // 크게 확대해서 누른다
+      final view = find.byKey(const Key('coloring-map'));
+      final fit = MapFit(tester.getSize(view), world.size);
+      final target = fit.toLocal(kanto.label);
+      final center = tester.getSize(view).center(Offset.zero);
+      tester.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!.value =
+          Matrix4.identity()
+            ..translateByDouble(center.dx - target.dx * 20, center.dy - target.dy * 20, 0, 1)
+            ..scaleByDouble(20, 20, 1, 1);
+      await tester.pump();
+      await tester.tap(find.byTooltip('닫기').first, warnIfMissed: false);
+      await tester.pump();
+      final kantoIn = loadMap('assets/maps/adm1/${kanto.code}.json');
+      final tochigi = kantoIn.regions.firstWhere((r) => r.name == '도치기현');
+      await tapRegion(tester, kantoIn, tochigi.code);
+      expect(find.text('간토 전체 보기'), findsOneWidget);
+      expect(find.textContaining('일본 간토', findRichText: true), findsWidgets);
+      await tester.tap(find.text('칠하기'));
+      await tester.pump();
+      expect(store.isVisited('world:${tochigi.code}'), isTrue);
     });
 
     testWidgets('사진을 넣으면 저장되고, 다시 누르면 선택만 풀린다', (tester) async {

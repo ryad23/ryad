@@ -157,6 +157,21 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   RegionMap? _detailOf(String code) =>
       _l.detailAssetDir != null && _prefs.isDetailed(code) ? _maps[_detailAsset(code)] : null;
 
+  /// 바탕 지도나 읽어 둔 세부 지도에서 코드로 지역을 찾는다.
+  RegionShape? _shapeOf(String? code) {
+    if (code == null) return null;
+    final base = _map?.byCode(code);
+    if (base != null) return base;
+    final dir = _l.detailAssetDir;
+    if (dir == null) return null;
+    for (final e in _maps.entries) {
+      if (!e.key.startsWith('$dir/')) continue;
+      final r = e.value.byCode(code);
+      if (r != null) return r;
+    }
+    return null;
+  }
+
   Future<void> _loadLayer() async {
     final l = _l;
     if (l.detailAssetDir != null && !_indexTried.contains(l.detailAssetDir)) {
@@ -212,7 +227,10 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       } else if (c.length == 5 && int.tryParse(c) != null) {
         sido.add(c.substring(0, 2));
       } else if (widget.scope == RegionScope.world && c.contains('-')) {
-        sgg.add(c.substring(0, c.indexOf('-'))); // 나라 안 지역 → 나라
+        // 나라 안 지역 → 나라, 그 안의 지역 → 나라와 위 지역
+        for (var i = c.indexOf('-'); i > 0; i = c.indexOf('-', i + 1)) {
+          sgg.add(c.substring(0, i));
+        }
       }
     }
     return (sido: sido, sgg: sgg, riPerEmd: riPerEmd);
@@ -249,7 +267,12 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       if (!k.startsWith(prefix)) continue;
       final c = k.substring(prefix.length);
       if (widget.scope == RegionScope.world) {
-        if (c.startsWith('$code-')) inside.add(c);
+        if (c.startsWith('$code-')) {
+          // 바로 아래 단계로 센다(간사이 안의 오사카부 기록은 간사이 한 곳).
+          final rest = c.substring(code.length + 1);
+          final j = rest.indexOf('-');
+          inside.add(j < 0 ? c : '$code-${rest.substring(0, j)}');
+        }
         continue;
       }
       final detail = c.startsWith('H') || c.startsWith('L');
@@ -272,13 +295,22 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     // 화면에서 손가락 크기(약 14px) 안이면 작은 지역도 잡히게 한다.
     // 이미 고른 곳이 있으면 빈 곳(바다)을 눌렀을 때 바로 풀리도록 정확히 누른 곳만 본다.
     final tol = _selected == null ? 14 / (fit.scale * _zoom.value) : 0.0;
-    var region = map.hitTest(p, tolerance: tol);
-    if (region == null) {
+    final hit = map.hitTest(p, tolerance: tol);
+    if (hit == null) {
       setState(() => _selected = null);
       return;
     }
-    final detail = _detailOf(region.code);
-    if (detail != null) region = detail.hitTest(p, tolerance: tol / 2) ?? region;
+    var region = hit;
+    // 나눠 칠하는 곳이면 안쪽 지역으로, 그 안도 나눴으면 한 번 더 들어간다.
+    var detail = _detailOf(region.code);
+    var t = tol / 2;
+    while (detail != null) {
+      final inner = detail.hitTest(p, tolerance: t);
+      if (inner == null) break;
+      region = inner;
+      detail = _detailOf(inner.code);
+      t /= 2;
+    }
     // 누르면 고르기만 하고, 고른 곳을 다시 누르면 풀린다. 칠하기와 사진 넣기는 아래 판의 버튼으로 한다.
     final again = _selected?.code == region.code;
     setState(() => _selected = again ? null : region);
@@ -417,7 +449,18 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
         inner = code.startsWith('H') ? code : _ri?.emdOf(code);
         parent = (inner ?? code).substring(1, 6);
       } else if (widget.scope == RegionScope.world && code.contains('-')) {
-        parent = code.substring(0, code.indexOf('-'));
+        // 나라 → 지역 → 그 안 지역 순서로 나눠 칠하기를 켜며 내려간다.
+        final parts = code.split('-');
+        for (var i = 1; i < parts.length; i++) {
+          final anc = parts.take(i).join('-');
+          if (_detailOf(anc) == null && (_detailIndex?.containsKey(anc) ?? i == 1) && _l.detailAssetDir != null) {
+            await _prefs.setDetailed(anc, true);
+            await _loadLayer();
+            if (!mounted) return;
+          }
+        }
+        target = _shapeOf(code) ?? _shapeOf(parts.take(parts.length - 1).join('-')) ?? map.byCode(parts.first);
+        bounds = target?.bounds;
       } else {
         bounds = _groups?.byCode(code)?.bounds; // 시군구 지도에서 시도를 고른 경우
       }
@@ -541,9 +584,20 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       } else if (widget.scope == RegionScope.korea && c.length == 5) {
         out.add(_Visit(c, nameOf(c), nameOf(c.substring(0, 2))));
       } else if (widget.scope == RegionScope.world && c.contains('-')) {
-        final a3 = c.substring(0, c.indexOf('-'));
-        final d = dir == null ? null : await load('$dir/$a3.json');
-        out.add(_Visit(c, d?.byCode(c)?.name ?? c, nameOf(a3)));
+        final parts = c.split('-');
+        final names = [nameOf(parts.first)];
+        var leaf = c;
+        for (var i = 2; i <= parts.length; i++) {
+          final code = parts.take(i).join('-');
+          final d = dir == null ? null : await load('$dir/${parts.take(i - 1).join('-')}.json');
+          final n = d?.byCode(code)?.name ?? code;
+          if (i == parts.length) {
+            leaf = n;
+          } else {
+            names.add(n);
+          }
+        }
+        out.add(_Visit(c, leaf, names.join(' ')));
       } else {
         out.add(_Visit(c, nameOf(c), ''));
       }
@@ -684,14 +738,21 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final key = _key(sel.code);
     // 나눠 칠하는 안쪽 지역(읍면동, 나라 안 지역)인지: 바탕 지도에 없는 코드다.
     final isEmd = _map?.byCode(sel.code) == null;
-    final parent = isEmd && sel.group != null ? _map?.byCode(sel.group!) : null;
-    final groupCode = isEmd ? parent?.group : sel.group;
-    final groupName = groupCode == null ? null : _groups?.byCode(groupCode)?.name;
-    final path = [?groupName, ?parent?.name].join(' ');
+    final parent = isEmd ? _shapeOf(sel.group) : null;
+    // 위 단계 이름을 모두 잇는다(경기도 가평군, 일본 간사이).
+    final names = <String>[];
+    var up = sel.group;
+    for (var i = 0; up != null && i < 4; i++) {
+      final s = _shapeOf(up) ?? _groups?.byCode(up);
+      if (s == null) break;
+      names.insert(0, s.name);
+      up = s.group;
+    }
+    final path = names.join(' ');
     final ris = isEmd ? (_ri?.risOf(sel.code) ?? const <Ri>[]) : const <Ri>[];
     final riDone = ris.where((r) => widget.store.isVisited(_key(r.code))).length;
     final visited = widget.store.isVisited(key);
-    final canDetail = _l.detailAssetDir != null && !isEmd && (_detailIndex?.containsKey(sel.code) ?? true);
+    final canDetail = _l.detailAssetDir != null && (_detailIndex?.containsKey(sel.code) ?? !isEmd);
     final inside = visited || isEmd ? 0 : _insideCount(sel.code);
     // 나눌 수 있는 곳의 안쪽 지역 수(일본 9곳 등). 시도는 세지 않는다.
     final detailTotal = widget.scope == RegionScope.korea && sel.code.length == 2

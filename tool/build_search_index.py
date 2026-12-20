@@ -7,7 +7,7 @@ grouped.geojson(build_adm1_assets.py prep 결과)을 주면, 묶인 지역의 �
 
 - 시군구 이름의 '용인시처인구'처럼 붙은 일반구 이름은 '용인시 처인구'로 띄운다(코드는 그대로).
 - search_korea.json: [[코드, 이름, 상위 경로], ...] 시도, 시군구, 읍면동, 리
-- search_world.json: [[코드, 이름, 상위, 별칭], ...] 나라와 지역, 나라 안 지역
+- search_world.json: [[코드, 이름, 상위, 별칭], ...] 나라와 지역, 나라 안 지역, 그 안 지역(현, 카운티 등)
 """
 import json
 import os
@@ -16,6 +16,36 @@ import sys
 
 ALIASES = {'TWN': '대만 타이완', 'CHN': '중국', 'USA': '미국', 'GBR': '영국 잉글랜드', 'PRK': '북한',
            'CZE': '체코', 'VAT': '바티칸', 'NLD': '네덜란드 홀란드'}
+
+# 원래 이름(영문)만 있는 2단계 지역 중 잘 알려진 곳은 한국어로도 찾게 한다. (위 단계 경로, 이름) → 별칭
+ALIASES3 = {
+    ('미국 캘리포니아', 'Los Angeles'): '로스앤젤레스 LA 엘에이 할리우드',
+    ('미국 캘리포니아', 'San Francisco'): '샌프란시스코',
+    ('미국 캘리포니아', 'San Diego'): '샌디에이고',
+    ('미국 캘리포니아', 'Orange'): '오렌지카운티 애너하임 디즈니랜드',
+    ('미국 네바다', 'Clark'): '라스베이거스',
+    ('미국 뉴욕', 'New York'): '뉴욕시 맨해튼',
+    ('미국 뉴욕', 'Kings'): '브루클린',
+    ('미국 일리노이', 'Cook'): '시카고',
+    ('미국 워싱턴', 'King'): '시애틀',
+    ('미국 플로리다', 'Miami-Dade'): '마이애미',
+    ('미국 플로리다', 'Orange'): '올랜도',
+    ('미국 하와이', 'Honolulu'): '호놀룰루 오아후 와이키키',
+    ('미국 하와이', 'Maui'): '마우이',
+    ('미국 하와이', 'Hawaii'): '하와이섬 빅아일랜드',
+    ('캐나다 온타리오', 'Toronto'): '토론토',
+    ('오스트레일리아 뉴사우스웨일스', 'Sydney'): '시드니',
+    ('오스트레일리아 빅토리아', 'Melbourne'): '멜버른',
+    ('오스트레일리아 퀸즐랜드', 'Brisbane'): '브리즈번',
+    ('오스트레일리아 퀸즐랜드', 'Gold Coast'): '골드코스트',
+    ('오스트레일리아 퀸즐랜드', 'Cairns'): '케언스',
+    ('뉴질랜드 오타고 지방', 'Queenstown-Lakes District'): '퀸스타운',
+    ('뉴질랜드 캔터베리 지방', 'Christchurch City'): '크라이스트처치',
+    ('인도네시아 발리', 'Badung'): '쿠타 스미냑 누사두아',
+    ('인도네시아 발리', 'Gianyar'): '우붓',
+    ('인도네시아 발리', 'Kota Denpasar'): '덴파사르',
+    ('말레이시아 사바', 'Kota Kinabalu'): '코타키나발루',
+}
 
 
 def load(p):
@@ -60,9 +90,15 @@ def main():
             if code and m and m != q['gname'] and not m.startswith(q['adm0']):
                 members.setdefault(code, []).append(m)
     index = load(os.path.join(root, 'adm1', 'index.json'))
-    for a3 in index:
-        for r in load(os.path.join(root, 'adm1', f'{a3}.json'))['regions']:
-            wout.append([r['code'], r['name'], world.get(a3, a3), ' '.join(sorted(set(members.get(r['code'], []))))])
+    names = dict(world)
+    # 나라 → 지역 → 그 안 지역 순서로(위 단계 이름을 먼저 알아야 한다)
+    for parent in sorted(index, key=lambda c: c.count('-')):
+        up = ' '.join(names.get('-'.join(parent.split('-')[:i]), '') for i in range(1, parent.count('-') + 2))
+        for r in load(os.path.join(root, 'adm1', f'{parent}.json'))['regions']:
+            names[r['code']] = r['name']
+            alias = ' '.join(sorted(set(members.get(r['code'], []))))
+            alias = (alias + ' ' + ALIASES3.get((up.strip(), r['name']), '')).strip()
+            wout.append([r['code'], r['name'], up.strip(), alias])
     json.dump(wout, open(os.path.join(root, 'search_world.json'), 'w', encoding='utf-8'),
               ensure_ascii=False, separators=(',', ':'))
     print(len(out), len(wout))

@@ -71,3 +71,14 @@ npx mapshaper HangJeongDong_ver20261001.geojson -dissolve sgg copy-fields=sggnm,
 - 이름이 없는 'MEX+99?' 같은 곳은 '부속 섬', 한 나라 안 같은 이름은 '산시성 (Shaanxi)'처럼 구별한다. `adm1/index.json`은 `{나라코드: 지역 수}`.
 - 지역 찾기 색인: `python3 tool/build_search_index.py assets/maps grouped.geojson`
   (`search_korea.json`, `search_world.json`). 묶인 지역의 원래 이름(오사카부 등)은 별칭으로 들어간다. 세계나 해외 지역 자산을 다시 만든 뒤에 꼭 다시 돌린다.
+
+## 해외 세 번째 단계 (v0.9)
+- 묶어 둔 17개 나라(일본, 프랑스, 영국, 이탈리아, 스페인 등)는 묶음 안을 원래의 1단계 행정구역으로 한 번 더 나눈다(간사이 → 오사카부 등).
+  파이프라인: `prep` → `npx mapshaper grouped.geojson -simplify 10% keep-shapes -o members.geojson`
+  → `npx mapshaper members.geojson -dissolve grp copy-fields=gname,adm0 -o simple.geojson`
+  → `split simple.geojson ...` → `split3 members.geojson ...` (먼저 단순화한 뒤 합쳐서 두 단계의 경계가 정확히 겹친다)
+- 미국(카운티), 캐나다, 호주, 뉴질랜드, 인도네시아, 말레이시아, 독일은 geoBoundaries gbOpen ADM2
+  (`media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/<A3>/ADM2/geoBoundaries-<A3>-ADM2_simplified.geojson`)
+  를 `-simplify 12% keep-shapes`로 줄여 `tool/build_adm2_assets.py`로 넣는다. 이름은 원래 이름(영문), 잘 알려진 곳만 찾기용 한국어 별칭.
+  공유 조건이 붙은 나라(대만 CC BY-SA, 튀르키예 ODbL)와 중국(현 단위라 너무 잘다)은 넣지 않았다.
+- 파일은 `assets/maps/adm1/<부모 코드>.json`(예: JPN-1.json), 코드는 `<부모 코드>-<번호>`, `index.json`에 부모 코드별 지역 수.

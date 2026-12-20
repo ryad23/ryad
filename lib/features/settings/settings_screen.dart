@@ -23,6 +23,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
   RegionMap? _sgg;
   RegionMap? _sido;
   RegionMap? _world;
+  final _adm = <String, RegionMap>{};
+  final _admTried = <String>{};
+
+  /// 나라 안 지역(JPN-1 등)의 이름. 그 나라 파일을 한 번만 읽는다.
+  String? _admName(String code) {
+    final parent = code.substring(0, code.lastIndexOf('-'));
+    final m = _adm[parent];
+    if (m != null) return m.byCode(code)?.name;
+    if (_admTried.add(parent)) {
+      RegionMap.loadAsset('${WorldMapScreen.detailDir}/$parent.json')
+          .then((m) {
+            if (mounted) setState(() => _adm[parent] = m);
+          })
+          .catchError((Object _) {});
+    }
+    return null;
+  }
+
+  String _detailTitle(String code) {
+    if (code.contains('-')) return _admName(code) ?? code;
+    return (int.tryParse(code) == null ? _world : _sgg)?.byCode(code)?.name ?? code;
+  }
+
+  String _detailSubtitle(String code) {
+    if (code.contains('-')) {
+      final parts = code.split('-');
+      final up = [
+        _world?.byCode(parts.first)?.name ?? '해외',
+        for (var i = 2; i < parts.length; i++) ?_admName(parts.take(i).join('-')),
+      ];
+      return '${up.join(' ')}, 지역별로 표시';
+    }
+    if (int.tryParse(code) == null) return '해외, 지역별로 표시';
+    return '${_sido?.byCode(_sgg?.byCode(code)?.group ?? '')?.name ?? '국내'}, 읍면동별로 표시';
+  }
 
   @override
   void initState() {
@@ -111,10 +146,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const Padding(
                   padding: EdgeInsets.fromLTRB(20, 4, 20, 0),
-                  child: Text(
-                    '사진 없는 지역의 색이 함께 바뀌어요.',
-                    style: TextStyle(fontSize: 13, color: AppColors.muted),
-                  ),
+                  child: Text('사진 없는 지역의 색이 함께 바뀌어요.', style: TextStyle(fontSize: 13, color: AppColors.muted)),
                 ),
                 const _Section('세부 지역별로 칠하는 곳'),
                 if (detailed.isEmpty)
@@ -129,10 +161,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 else
                   for (final code in detailed)
                     _Row(
-                      title: (int.tryParse(code) == null ? _world : _sgg)?.byCode(code)?.name ?? code,
-                      subtitle: int.tryParse(code) == null
-                          ? '해외, 지역별로 표시'
-                          : '${_sido?.byCode(_sgg?.byCode(code)?.group ?? '')?.name ?? '국내'}, 읍면동별로 표시',
+                      title: _detailTitle(code),
+                      subtitle: _detailSubtitle(code),
                       trailing: TextButton(onPressed: () => prefs.setDetailed(code, false), child: const Text('합쳐 보기')),
                     ),
                 const _Section('기록'),
@@ -145,6 +175,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     '국내 경계\n통계청 SGIS 행정동 경계(공공누리 제1유형), vuski/admdongkor 가공(CC BY 4.0), 2026년 10월 1일 기준\n\n'
                     '리 목록\n행정안전부 법정동코드\n\n'
                     '세계 경계\nNatural Earth(퍼블릭 도메인)\n\n'
+                    '미국, 캐나다, 호주, 뉴질랜드, 인도네시아, 말레이시아, 독일의 세부 지역\n'
+                    'geoBoundaries(CC BY 4.0)와 각 나라 통계청 자료(각 나라 공개 라이선스)\n\n'
                     '글꼴\nPretendard(SIL OFL 1.1)',
                     style: TextStyle(fontSize: 13, color: AppColors.muted, height: 1.6),
                   ),

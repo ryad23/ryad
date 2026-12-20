@@ -11,13 +11,14 @@ class WorldMapScreen extends StatelessWidget {
   final VisitStore store;
 
   static const asset = 'assets/maps/world.json';
+  static const detailDir = 'assets/maps/adm1';
 
   static const layers = [
     MapLayer(
       label: '나라',
       asset: asset,
       unit: '나라와 지역',
-      detailAssetDir: 'assets/maps/adm1',
+      detailAssetDir: detailDir,
       detailUnit: '지역',
       detailHint: '{name} {n}개 지역으로 나눠 칠해요.',
     ),

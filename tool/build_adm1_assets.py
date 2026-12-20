@@ -109,7 +109,7 @@ def prep(src, out):
             feats.append({'type': 'Feature', 'geometry': f['geometry'],
                           'properties': {'grp': f'{a3}|{key}', 'gname': name, 'adm0': a3,
                                          'alt': p.get('name_en') or p.get('name') or '', 'kind': p.get('type_en') or '',
-                                         'member': own}})
+                                         'member': own, 'a1': p['adm1_code']}})
     # 한 나라 안에서 이름이 같은 서로 다른 지역은 영문 이름이나 종류를 덧붙여 구별한다(합치지 않는다).
     by_name = collections.defaultdict(set)
     for f in feats:
@@ -206,8 +206,80 @@ def split(src, world, out_dir):
     print(out_dir, len(index), 'countries')
 
 
+def _polys(g, T):
+    polys = g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]
+    polys = [[[T(lon, lat) for lon, lat in ring] for ring in poly] for poly in polys]
+    return [poly for poly in polys if len(poly[0]) >= 4]
+
+
+def write_children(by_parent, ids, out_dir, index, W, H, source):
+    """by_parent: {부모 코드: [(이름, polys, 고정 키)]} → OUT_DIR/<부모 코드>.json (코드 '<부모>-<번호>')."""
+    for parent, items in sorted(by_parent.items()):
+        if len(items) < 2:
+            continue
+        # 같은 이름은 번호를 붙여 구별한다
+        cnt = collections.Counter(n for n, _, _ in items)
+        seen = collections.Counter()
+        named = []
+        for n, polys, key in sorted(items, key=lambda x: (x[0], x[2])):
+            if cnt[n] > 1:
+                seen[n] += 1
+                n = f'{n} ({seen[n]})'
+            named.append((n, polys, key))
+        used = {int(ids[k].rsplit('-', 1)[1]) for _, _, k in named if k in ids}
+        nxt = max(used, default=0)
+        for _, _, k in named:
+            if k not in ids:
+                nxt += 1
+                ids[k] = f'{parent}-{nxt}'
+        regions = []
+        for name, polys, k in named:
+            biggest = max(polys, key=lambda poly: ring_area(poly[0]))
+            (lx, ly), room = label_point(biggest)
+            regions.append({
+                'code': ids[k], 'name': name, 'group': parent,
+                'label': [round(lx, 3), round(ly, 3)], 'room': round(room, 4),
+                'rings': [[v for q in ring for v in q] for poly in polys for ring in poly],
+            })
+        json.dump({'source': source, 'width': W, 'height': H, 'regions': regions},
+                  open(os.path.join(out_dir, f'{parent}.json'), 'w', encoding='utf-8'),
+                  ensure_ascii=False, separators=(',', ':'))
+        index[parent] = len(regions)
+
+
+def split3(members, world, out_dir):
+    """묶음 지역(일본 간사이 등) 안을 원래의 1단계 행정구역(오사카부 등)으로 한 번 더 나눈다."""
+    minx, miny, s, W, H = world_frame(world)
+
+    def T(lon, lat):
+        x, y = proj_world(lon, lat)
+        return (round((x - minx) * s, 3), round((y - miny) * s, 3))
+
+    ids = json.load(open(IDS, encoding='utf-8'))
+    index = json.load(open(os.path.join(out_dir, 'index.json')))
+    by = collections.defaultdict(list)
+    for f in json.load(open(members, encoding='utf-8'))['features']:
+        p = f['properties']
+        if not f['geometry'] or p['adm0'] in DROP or p['adm0'] in NO_SPLIT:
+            continue
+        parent = ids.get(p['grp'])
+        if not parent or parent.split('-')[0] not in index:
+            continue
+        if p['grp'].split('|', 1)[1] == p['a1']:
+            continue  # 묶이지 않은 지역은 이미 1단계 그대로다
+        polys = _polys(f['geometry'], T)
+        if polys:
+            by[parent].append((p['member'], polys, f"{p['grp']}|{p['a1']}"))
+    write_children(by, ids, out_dir, index, W, H, 'Natural Earth (퍼블릭 도메인)')
+    json.dump(index, open(os.path.join(out_dir, 'index.json'), 'w'), separators=(',', ':'))
+    json.dump(dict(sorted(ids.items())), open(IDS, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
+    print(out_dir, len(index), 'entries')
+
+
 if __name__ == '__main__':
     if sys.argv[1] == 'prep':
         prep(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == 'split3':
+        split3(sys.argv[2], sys.argv[3], sys.argv[4])
     else:
         split(sys.argv[2], sys.argv[3], sys.argv[4])

@@ -103,22 +103,7 @@ class MapPainter extends CustomPainter {
 
     for (final r in map.regions) {
       _fillRegion(canvas, r, fillOf(r.code), fill);
-      final detail = detailOf?.call(r.code);
-      if (detail != null) {
-        canvas.save();
-        canvas.clipPath(r.path);
-        for (final e in detail.regions) {
-          final f = fillOf(e.code);
-          if (f.photo != null || f.amount > 0) _fillRegion(canvas, e, f, fill);
-        }
-        edge
-          ..strokeWidth = 0.6 / k
-          ..color = colors.edge.withValues(alpha: 0.9);
-        for (final e in detail.regions) {
-          canvas.drawPath(e.path, edge);
-        }
-        canvas.restore();
-      }
+      _paintDetail(canvas, r, k, fill, edge, 0);
     }
 
     // 땅 사이 경계는 흰 선으로(종이 지도처럼), 상위 경계는 진하게
@@ -209,15 +194,46 @@ class MapPainter extends CustomPainter {
     }
     // 나눠 칠하는 곳은 읍면동 이름을 먼저(자리가 날 때만)
     for (final r in map.regions) {
-      final detail = detailOf?.call(r.code);
-      if (detail == null) continue;
-      for (final e in [...detail.regions]..sort((a, b) => b.room.compareTo(a.room))) {
+      if (detailOf?.call(r.code) == null) continue;
+      for (final e in _leaves(r).toList()..sort((a, b) => b.room.compareTo(a.room))) {
         _label(canvas, k, e, placed, size: 11, weight: FontWeight.w500, kind: _kind(e.code));
       }
     }
     for (final r in [...map.regions]..sort((a, b) => b.room.compareTo(a.room))) {
       if (detailOf?.call(r.code) != null) continue; // 읍면동 이름을 대신 쓴다
       _label(canvas, k, r, placed, size: 12.5, weight: FontWeight.w600, kind: _kind(r.code));
+    }
+  }
+
+  /// 나눠 칠하는 지역 안쪽을 그린다. 안쪽 지역도 나눴으면 한 단계 더 들어간다.
+  void _paintDetail(Canvas canvas, RegionShape r, double k, Paint fill, Paint edge, int depth) {
+    final detail = depth < 3 ? detailOf?.call(r.code) : null;
+    if (detail == null) return;
+    canvas.save();
+    canvas.clipPath(r.path);
+    for (final e in detail.regions) {
+      final f = fillOf(e.code);
+      if (f.photo != null || f.amount > 0) _fillRegion(canvas, e, f, fill);
+      _paintDetail(canvas, e, k, fill, edge, depth + 1);
+    }
+    edge
+      ..strokeWidth = (depth == 0 ? 0.6 : 0.45) / k
+      ..color = colors.edge.withValues(alpha: 0.9);
+    for (final e in detail.regions) {
+      canvas.drawPath(e.path, edge);
+    }
+    canvas.restore();
+  }
+
+  /// 이름을 붙일 가장 안쪽 지역들.
+  Iterable<RegionShape> _leaves(RegionShape r, [int depth = 0]) sync* {
+    final d = depth < 3 ? detailOf?.call(r.code) : null;
+    if (d == null) {
+      yield r;
+      return;
+    }
+    for (final e in d.regions) {
+      yield* _leaves(e, depth + 1);
     }
   }
 
