@@ -35,6 +35,12 @@ Offset insidePoint(RegionShape r) {
   throw StateError('no inside point for ${r.name}');
 }
 
+/// 지도에 그려지는 칠하기 양(1이면 꽉 찬 색, 그보다 작으면 빗금).
+RegionFill painterFill(WidgetTester tester, String code) {
+  final paint = tester.widgetList<CustomPaint>(find.byType(CustomPaint)).firstWhere((c) => c.painter is MapPainter);
+  return (paint.painter! as MapPainter).fillOf(code);
+}
+
 Future<void> waitFor(WidgetTester tester, Finder f) async {
   for (var i = 0; i < 100 && f.evaluate().isEmpty; i++) {
     await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 30)));
@@ -240,9 +246,9 @@ void main() {
 
     testWidgets('시군구를 누르면 고르기만 하고, 칠하기 버튼으로 칠해 저장한다', (tester) async {
       final store = await pumpKorea(tester);
-      expect(find.text('시군구'), findsOneWidget); // 탭: 시군구, 읍면동, 리
+      expect(find.text('시군구'), findsOneWidget); // 탭: 시군구, 읍면동 (리는 읍면 판에서 고른다)
       expect(find.text('읍면동'), findsOneWidget);
-      expect(find.text('리'), findsOneWidget);
+      expect(find.text('리'), findsNothing);
       expect(find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true), findsOneWidget);
       await tapRegion(tester, sgg, '11110');
       expect(store.isVisited('korea:11110'), isFalse); // 누르기만 해서는 안 칠한다
@@ -370,15 +376,14 @@ void main() {
       expect(find.textContaining('사직동 기록', findRichText: true), findsOneWidget);
     });
 
-    testWidgets('리 탭에서 읍면을 누르면 리를 고른다', (tester) async {
+    testWidgets('읍면을 누르면 리를 고르고, 리를 다 고르면 그 읍면은 꽉 찬 색이 된다', (tester) async {
       final store = await pumpKorea(tester);
-      await tester.tap(find.text('리'));
-      await waitFor(tester, find.text('지도에서 리를 골라 칠해 보세요', findRichText: true));
+      await tester.tap(find.text('읍면동'));
+      await waitFor(tester, find.textContaining('읍면동', findRichText: true));
       await zoomAt(tester, sgg, '41820', 8); // 가평군
       final emd = loadMap('assets/maps/emd/41820.json');
       await tapRegion(tester, emd, 'H4182025000'); // 가평읍: 고르기만
       expect(store.isVisited('korea:H4182025000'), isFalse);
-      expect(find.text('칠하기'), findsNothing); // 리 탭에서는 읍면을 칠하지 않는다
       await tester.tap(find.text('리 14곳 보기'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('읍내리'));
@@ -390,6 +395,17 @@ void main() {
       expect(store.isVisited('korea:L4182025021'), isTrue);
       expect(find.text('리 선택 변경'), findsOneWidget);
       expect(find.textContaining('리 14곳 중 1곳 방문'), findsOneWidget);
+      expect(painterFill(tester, 'H4182025000').amount, lessThan(1)); // 일부만: 빗금
+
+      await tester.tap(find.text('리 선택 변경'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('전체 선택'));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('ri-save')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('리 14곳 모두 방문'), findsOneWidget);
+      expect(painterFill(tester, 'H4182025000').amount, 1); // 다 다녀왔으면 꽉 찬 색
+      expect(store.isVisited('korea:H4182025000'), isFalse); // 읍면 자체를 칠한 기록은 아니다
     });
 
     testWidgets('해외는 나라, 지역, 세부 탭으로 나눠 칠한다', (tester) async {

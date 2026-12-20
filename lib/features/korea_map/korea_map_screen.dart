@@ -15,7 +15,7 @@ class KoreaMapScreen extends StatelessWidget {
 
   static const emdDir = 'assets/maps/emd';
 
-  /// 단계별 탭: 시군구(시도와 시군구), 읍면동, 리.
+  /// 단계별 탭: 시군구(시도와 시군구), 읍면동. 리는 읍면 판에서 고른다.
   static const layers = [
     MapLayer(label: '시군구', asset: sggAsset, unit: '시군구', groupAsset: sidoAsset, maxZoom: 300, showBack: false),
     MapLayer(
@@ -28,20 +28,6 @@ class KoreaMapScreen extends StatelessWidget {
       detailAlways: true,
       level: 1,
       countPrefix: 'H',
-      maxZoom: 300,
-      showBack: false,
-    ),
-    MapLayer(
-      label: '리',
-      asset: sggAsset,
-      unit: '리',
-      groupAsset: sidoAsset,
-      detailAssetDir: emdDir,
-      autoDetail: true,
-      detailAlways: true,
-      level: 2,
-      riOnly: true,
-      countPrefix: 'L',
       maxZoom: 300,
       showBack: false,
     ),

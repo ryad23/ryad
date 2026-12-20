@@ -58,7 +58,7 @@ class Tour extends ChangeNotifier {
       home: 0,
       target: Key('layer-tabs'),
       title: '탭으로 칠할 단위를 골라요',
-      body: '시군구, 읍면동, 리 중에서 골라요.\n탭을 바꿔도 보던 곳은 그대로예요.',
+      body: '시군구와 읍면동 중에서 골라요.\n탭을 바꿔도 보던 곳은 그대로예요.',
     ),
     TourStep(
       home: 0,
