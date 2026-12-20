@@ -132,8 +132,16 @@ void main() {
       final nested = counts.keys.where((c) => c.contains('-')).toList();
       expect(nested, containsAll(['JPN-1', 'USA-43'])); // 간사이, 캘리포니아
       final wr = loadMap(WorldMapScreen.regionsAsset);
+      expect(nested, containsAll(['JPN-1-5', 'JPN-9'])); // 오사카부, 홋카이도의 시정촌
       for (final c in nested) {
-        expect(wr[c], isNotNull, reason: c);
+        final parts = c.split('-');
+        if (parts.length == 2) {
+          expect(wr[c], isNotNull, reason: c);
+        } else {
+          // 세 번째 단계 지역은 위 지역 파일에 있다
+          final up = loadMap('assets/maps/adm1/${parts.take(parts.length - 1).join('-')}.json');
+          expect(up[c], isNotNull, reason: c);
+        }
         final m = loadMap('assets/maps/adm1/$c.json');
         expect(m.size, world.size, reason: c);
         expect(m.regions.length, counts[c], reason: c);
@@ -143,6 +151,21 @@ void main() {
           expect(r.code.startsWith('$c-'), isTrue, reason: r.code);
         }
       }
+    });
+
+    test('해외 지역 이름은 모두 한국어다', () {
+      final hangul = RegExp('[가-힣]');
+      final files = Directory('assets/maps/adm1')
+          .listSync()
+          .whereType<File>()
+          .where((f) => !f.path.endsWith('index.json'));
+      for (final f in [...files, File(WorldMapScreen.regionsAsset)]) {
+        for (final r in loadMap(f.path).regions) {
+          expect(hangul.hasMatch(r.name), isTrue, reason: '${r.code} ${r.name}');
+        }
+      }
+      final osaka = loadMap('assets/maps/adm1/JPN-1-5.json');
+      expect(osaka.regions.map((r) => r.name), containsAll(['오사카시', '사카이시']));
     });
 
     test('해외 바탕 지도는 나라 안 지역들로 나뉘어 있다', () {
@@ -372,10 +395,12 @@ void main() {
       final fit = MapFit(tester.getSize(view), world.size);
       final target = fit.toLocal(kanto.label);
       final center = tester.getSize(view).center(Offset.zero);
-      tester.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!.value =
-          Matrix4.identity()
-            ..translateByDouble(center.dx - target.dx * 40, center.dy - target.dy * 40, 0, 1)
-            ..scaleByDouble(40, 40, 1, 1);
+      tester
+          .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+          .transformationController!
+          .value = Matrix4.identity()
+        ..translateByDouble(center.dx - target.dx * 40, center.dy - target.dy * 40, 0, 1)
+        ..scaleByDouble(40, 40, 1, 1);
       for (var i = 0; i < 40; i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump();
@@ -388,6 +413,29 @@ void main() {
       await tester.tap(find.text('칠하기'));
       await tester.pump();
       expect(store.isVisited('world:${tochigi.code}'), isTrue);
+      await tester.tap(find.byTooltip('닫기').first);
+      await tester.pump();
+
+      // 더 확대하면 도도부현 안의 시정촌까지 고른다
+      final inTochigi = loadMap('assets/maps/adm1/${tochigi.code}.json');
+      await tester.runAsync(() => rootBundle.loadString('assets/maps/adm1/${tochigi.code}.json'));
+      final city = inTochigi.regions.firstWhere((r) => r.name == '우쓰노미야시');
+      final t2 = fit.toLocal(city.label);
+      tester
+          .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+          .transformationController!
+          .value = Matrix4.identity()
+        ..translateByDouble(center.dx - t2.dx * 150, center.dy - t2.dy * 150, 0, 1)
+        ..scaleByDouble(150, 150, 1, 1);
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      await tapRegion(tester, inTochigi, city.code);
+      expect(find.text('도치기현 전체 보기'), findsOneWidget);
+      await tester.tap(find.text('칠하기'));
+      await tester.pump();
+      expect(store.isVisited('world:${city.code}'), isTrue);
     });
 
     testWidgets('사진을 넣으면 저장되고, 다시 누르면 선택만 풀린다', (tester) async {

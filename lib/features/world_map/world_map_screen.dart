@@ -27,6 +27,7 @@ class WorldMapScreen extends StatelessWidget {
       countGroups: true,
       maxZoom: 160,
       groupLabelZoom: 4,
+      adaptiveGroupLabels: true,
     ),
   ];
 

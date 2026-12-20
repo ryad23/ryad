@@ -101,3 +101,15 @@ npx mapshaper HangJeongDong_ver20261001.geojson -dissolve sgg copy-fields=sggnm,
   world.json, split, split3, adm2는 모두 이 파일을 좌표 틀로 쓴다.
 - 2단계(geoBoundaries)는 `build_adm2_assets.py simple.geojson ...`: 바깥 지역 밖은 잘라 내고 빈 곳은 가까운 안쪽 지역에 붙여
   세 단계 경계가 정확히 겹친다.
+
+## v0.14: 일본 시정촌, 해외 이름 한국어
+- 일본은 도도부현 안을 시정촌(정령시는 하나로)까지 한 번 더 나눈다. 자료: 国土数値情報 行政区域(국토교통성, 공공데이터 이용규약, 출처 표시)
+  의 smartnews-smri/japan-topography `N03-21_210101_designated_city.json`(1% 간소화). 읽기(가나)는 code4fukui/localgovjp,
+  한글은 `tool/kana_to_hangul.py`(일본어 표기법, 장음 생략), 끝은 시/구/정/촌.
+  `npx mapshaper jp_named.geojson -simplify 25% keep-shapes -o s_JPN.geojson precision=0.0001` 뒤
+  `build_adm2_assets.py jp_parents.geojson world_from_adm1.geojson assets/maps/adm1 "JPN=s_JPN.geojson:..."`
+  (jp_parents는 members.geojson의 JPN 지역, grp 키 = `<묶음>|<a1>`, 묶이지 않은 홋카이도, 오키나와는 묶음 키).
+  Natural Earth 도도부현 모양에 없는 작은 섬 시정촌 46곳(오가사와라 등)은 빠진다.
+- 미국, 호주, 캐나다, 뉴질랜드, 인도네시아, 말레이시아, 독일과 몇 나라 2단계의 영문 이름은 `tool/build_name_ko.py`로 한국어로 바꿨다
+  (`name_ko_manual.json` 손 번역 → CMU 발음 사전/철자 규칙 자동 → `name_ko.json`, 원래 이름은 `name_orig.json`에 남겨 찾기 별칭).
+  지도 자산을 다시 만들면 `build_name_ko.py apply`와 `build_search_index.py`를 다시 돌린다.

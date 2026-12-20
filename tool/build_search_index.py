@@ -91,20 +91,25 @@ def main():
             m = q.get('member') or ''
             if code and m and m != q['gname'] and not m.startswith(q['adm0']):
                 members.setdefault(code, []).append(m)
+    orig_path = 'data/boundaries/name_orig.json'
+    orig = load(orig_path) if os.path.exists(orig_path) else {}
     names = dict(world)
     for r in load(os.path.join(root, 'world_regions.json'))['regions']:
         if '-' not in r['code']:
             continue  # 나누지 않은 나라는 위에서 넣었다
         names[r['code']] = r['name']
         wout.append([r['code'], r['name'], world.get(r['group'], r['group']),
-                     ' '.join(sorted(set(members.get(r['code'], []))))])
+                     ' '.join(sorted(set(members.get(r['code'], [])))) + (' ' + orig[r['code']] if r['code'] in orig else '')])
+    orig_path = 'data/boundaries/name_orig.json'  # 한국어로 바꾼 이름의 원래 이름(영문)도 찾게 한다
+    orig = load(orig_path) if os.path.exists(orig_path) else {}
     index = load(os.path.join(root, 'adm1', 'index.json'))
     for parent in sorted(index):
         up = ' '.join(names.get('-'.join(parent.split('-')[:i]), '') for i in range(1, parent.count('-') + 2))
         for r in load(os.path.join(root, 'adm1', f'{parent}.json'))['regions']:
             names[r['code']] = r['name']
             alias = ' '.join(sorted(set(members.get(r['code'], []))))
-            alias = (alias + ' ' + ALIASES3.get((up.strip(), r['name']), '')).strip()
+            en = orig.get(r['code'], '')
+            alias = (alias + ' ' + en + ' ' + ALIASES3.get((up.strip(), en or r['name']), '')).strip()
             wout.append([r['code'], r['name'], up.strip(), alias])
     json.dump(wout, open(os.path.join(root, 'search_world.json'), 'w', encoding='utf-8'),
               ensure_ascii=False, separators=(',', ':'))

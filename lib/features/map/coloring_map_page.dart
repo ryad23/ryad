@@ -33,6 +33,7 @@ class MapLayer {
     this.countGroups = false,
     this.maxZoom = 24,
     this.groupLabelZoom = 2.2,
+    this.adaptiveGroupLabels = false,
   });
 
   /// 전환 버튼에 쓰는 이름.
@@ -69,6 +70,9 @@ class MapLayer {
 
   /// 이 배율보다 작게 보면 위 단계(시도, 나라) 이름을 쓴다.
   final double groupLabelZoom;
+
+  /// 나라마다 화면 크기에 따라 나라 이름 또는 그 안 지역 이름을 쓴다(해외).
+  final bool adaptiveGroupLabels;
 }
 
 /// 색칠지도 화면.
@@ -558,7 +562,13 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       } else if (widget.scope == RegionScope.world && code.contains('-')) {
         // 나라 → 지역 → 그 안 지역 순서로 나눠 칠하기를 켜며 내려간다.
         final parts = code.split('-');
-        if (_l.autoDetail && parts.length > 2) await _ensureDetail(parts.take(parts.length - 1).join('-'));
+        if (_l.autoDetail) {
+          for (var i = 2; i < parts.length; i++) {
+            final anc = parts.take(i).join('-');
+            if (_detailIndex?.containsKey(anc) ?? false) await _ensureDetail(anc);
+          }
+          if (!mounted) return;
+        }
         for (var i = 1; i < parts.length && !_l.autoDetail; i++) {
           final anc = parts.take(i).join('-');
           if (_detailOf(anc) == null && (_detailIndex?.containsKey(anc) ?? i == 1) && _l.detailAssetDir != null) {
@@ -836,6 +846,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                                               groups: _groups,
                                               detailOf: _detailOf,
                                               groupLabelZoom: _l.groupLabelZoom,
+                                              adaptiveGroupLabels: _l.adaptiveGroupLabels,
                                               view: _view,
                                               colors: MapColors(accent: accent),
                                               fillOf: fill,
@@ -993,58 +1004,60 @@ class _Header extends StatelessWidget {
       ),
       child: SafeArea(
         bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.6),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.6),
+                        ),
+                      ),
+                      IconButton(
+                        key: const Key('region-find'),
+                        tooltip: '지역 찾기',
+                        onPressed: onSearch,
+                        icon: const Icon(Icons.search, color: AppColors.tint),
+                      ),
+                      TextButton.icon(
+                        key: const Key('visit-list'),
+                        onPressed: onList,
+                        icon: const Icon(Icons.format_list_bulleted, size: 20),
+                        label: const Text('다녀온 곳'),
+                        style: TextButton.styleFrom(minimumSize: const Size(48, 44)),
+                      ),
+                    ],
                   ),
-                  IconButton(
-                    key: const Key('region-find'),
-                    tooltip: '지역 찾기',
-                    onPressed: onSearch,
-                    icon: const Icon(Icons.search, color: AppColors.tint),
+                  // 숫자는 실제 기록에서만 나온다. 기록이 없으면 처음 할 일을 알려 준다.
+                  Text.rich(
+                    key: const Key('map-summary'),
+                    visited == 0
+                        ? TextSpan(text: '지도에서 ${withObj(unit)} 골라 칠해 보세요', style: base)
+                        : TextSpan(
+                            style: base,
+                            children: [
+                              TextSpan(text: '$unit $total곳 중 '),
+                              TextSpan(
+                                text: '$visited곳',
+                                style: TextStyle(color: accent, fontWeight: FontWeight.w700),
+                              ),
+                              const TextSpan(text: '을 다녀왔어요'),
+                            ],
+                          ),
                   ),
-                  TextButton.icon(
-                    key: const Key('visit-list'),
-                    onPressed: onList,
-                    icon: const Icon(Icons.format_list_bulleted, size: 20),
-                    label: const Text('다녀온 곳'),
-                    style: TextButton.styleFrom(minimumSize: const Size(48, 44)),
-                  ),
+                  SizedBox(height: layers.length > 1 ? 6 : 12),
                 ],
               ),
-              // 숫자는 실제 기록에서만 나온다. 기록이 없으면 처음 할 일을 알려 준다.
-              Text.rich(
-                key: const Key('map-summary'),
-                visited == 0
-                    ? TextSpan(text: '지도에서 ${withObj(unit)} 골라 칠해 보세요', style: base)
-                    : TextSpan(
-                        style: base,
-                        children: [
-                          TextSpan(text: '$unit $total곳 중 '),
-                          TextSpan(
-                            text: '$visited곳',
-                            style: TextStyle(color: accent, fontWeight: FontWeight.w700),
-                          ),
-                          const TextSpan(text: '을 다녀왔어요'),
-                        ],
-                      ),
-              ),
-              if (layers.length > 1) ...[
-                const SizedBox(height: 4),
-                _Tabs(labels: layers, selected: layer, onSelect: onLayer),
-              ] else
-                const SizedBox(height: 12),
-            ],
-          ),
+            ),
+            if (layers.length > 1) _Tabs(labels: layers, selected: layer, onSelect: onLayer),
+          ],
         ),
       ),
     );
@@ -1062,28 +1075,29 @@ class _Tabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = AppColors.ink;
+    // 화면 너비를 나눠 쓰는 큰 탭(누르기 쉽게 높이 52).
     return Row(
       children: [
         for (var i = 0; i < labels.length; i++)
-          Semantics(
-            selected: i == selected,
-            button: true,
-            child: InkWell(
-              onTap: () => onSelect(i),
-              child: Container(
-                height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                margin: const EdgeInsets.only(right: 18),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: i == selected ? accent : Colors.transparent, width: 2.5)),
-                ),
-                child: Text(
-                  labels[i],
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: i == selected ? FontWeight.w700 : FontWeight.w500,
-                    color: i == selected ? AppColors.ink : AppColors.muted,
+          Expanded(
+            child: Semantics(
+              selected: i == selected,
+              button: true,
+              child: InkWell(
+                onTap: () => onSelect(i),
+                child: Container(
+                  height: 52,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: i == selected ? accent : Colors.transparent, width: 3)),
+                  ),
+                  child: Text(
+                    labels[i],
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: i == selected ? FontWeight.w700 : FontWeight.w500,
+                      color: i == selected ? AppColors.ink : AppColors.muted,
+                    ),
                   ),
                 ),
               ),

@@ -88,8 +88,12 @@ class MapPainter extends CustomPainter {
     this.textScale = 1,
     this.fontFamily,
     this.groupLabelZoom = 2.2,
+    this.adaptiveGroupLabels = false,
     this.view,
   }) : super(repaint: view ?? zoom);
+
+  /// true면 위 단계(나라)마다 따로 정한다: 화면에서 작게 보이는 나라는 나라 이름을, 크게 확대한 나라는 그 안 지역 이름을 쓴다.
+  final bool adaptiveGroupLabels;
 
   /// 지금 그려야 하는 지도 범위(지도 좌표). 이 밖의 지역은 그리지 않는다. null이면 모두 그린다.
   final MapView? view;
@@ -117,6 +121,7 @@ class MapPainter extends CustomPainter {
   final _fills = <String, RegionFill>{};
   final _details = <String, RegionMap?>{};
   Rect? _visible;
+  Size _screen = Size.zero;
 
   RegionFill _f(String code) => _fills.putIfAbsent(code, () => fillOf(code));
   RegionMap? _d(String code) => detailOf == null ? null : _details.putIfAbsent(code, () => detailOf!(code));
@@ -131,6 +136,7 @@ class MapPainter extends CustomPainter {
     _fills.clear();
     _details.clear();
     _visible = view?.rect;
+    _screen = size;
     canvas.save();
     canvas.translate(fit.offset.dx, fit.offset.dy);
     canvas.scale(fit.scale);
@@ -235,6 +241,11 @@ class MapPainter extends CustomPainter {
 
   void _drawLabels(Canvas canvas, double k) {
     final placed = <Rect>[];
+    final gs = groups;
+    if (gs != null && adaptiveGroupLabels) {
+      _drawAdaptiveLabels(canvas, k, gs, placed);
+      return;
+    }
     // 많이 축소했을 때(시군구 지도) 시도 이름만 크게 쓴다.
     if (groups != null && zoom.value < groupLabelZoom) {
       // 고른 곳과 다녀온 시군구 이름을 먼저, 남는 자리에 시도 이름.
@@ -261,6 +272,43 @@ class MapPainter extends CustomPainter {
     for (final r in _byRoom(map)) {
       if (!_shown(r) || _d(r.code) != null) continue; // 읍면동 이름을 대신 쓴다
       _label(canvas, k, r, placed, size: 12.5, weight: FontWeight.w600, kind: _kind(r.code));
+    }
+  }
+
+  /// 나라가 화면 짧은 변의 [_bigFactor]배보다 작게 보이면 나라 이름을, 그보다 크면 그 안의 지역 이름을 쓴다.
+  static const _bigFactor = 0.9;
+
+  void _drawAdaptiveLabels(Canvas canvas, double k, RegionMap gs, List<Rect> placed) {
+    final limit = _screen.shortestSide * _bigFactor;
+    bool big(String group) {
+      final g = gs.byCode(group);
+      return g != null && _side(g.bounds) * k > limit;
+    }
+
+    final sel = selected;
+    if (sel != null) {
+      _label(canvas, k, sel, placed, size: 12.5, weight: FontWeight.w700, kind: _kind(sel.code), force: true);
+    }
+    // 작게 보이는 나라: 나라 이름(넓은 나라 먼저). 자리가 모자라면 조금 작은 글자로 한 번 더.
+    for (final g in _byRoom(gs)) {
+      if (!_shown(g) || big(g.code) || g.code == sel?.code || (sel != null && sel.group == g.code)) continue;
+      final kind = _kind(g.code);
+      if (!_label(canvas, k, g, placed, size: 12.5, weight: FontWeight.w700, kind: kind, loose: true)) {
+        _label(canvas, k, g, placed, size: 10.5, weight: FontWeight.w600, kind: kind, loose: true);
+      }
+    }
+    // 크게 확대한 나라: 그 안 지역 이름(더 나눠 보이는 곳은 안쪽 이름)
+    for (final r in map.regions) {
+      if (!_shown(r) || r.code == sel?.code || !big(r.group ?? r.code) || _d(r.code) == null) continue;
+      for (final e in _leaves(r).toList()..sort((a, b) => b.room.compareTo(a.room))) {
+        if (_shown(e) && e.code != sel?.code) {
+          _label(canvas, k, e, placed, size: 11, weight: FontWeight.w500, kind: _kind(e.code));
+        }
+      }
+    }
+    for (final r in _byRoom(map)) {
+      if (!_shown(r) || r.code == sel?.code || !big(r.group ?? r.code) || _d(r.code) != null) continue;
+      _label(canvas, k, r, placed, size: 12, weight: FontWeight.w600, kind: _kind(r.code));
     }
   }
 
@@ -300,7 +348,8 @@ class MapPainter extends CustomPainter {
     return f.photo != null ? 2 : (f.amount >= 1 ? 1 : 0);
   }
 
-  void _label(
+  /// 이름을 썼으면 true. [loose]면 둘레 여유 대신 지역 전체 크기로 판단한다(가늘고 긴 나라 이름도 쓰도록).
+  bool _label(
     Canvas canvas,
     double k,
     RegionShape r,
@@ -309,17 +358,20 @@ class MapPainter extends CustomPainter {
     required FontWeight weight,
     required int kind,
     bool force = false,
+    bool loose = false,
   }) {
+    final room = r.room * k;
+    final side = _side(r.bounds) * k;
     // 글자 두 자도 못 들어갈 만큼 좁으면 글자 크기를 재지 않고 넘어간다.
-    if (!force && r.room * k * 4.2 < size * textScale * 2) return;
+    if (!force && (loose ? side < size * textScale * 2 : room * 4.2 < size * textScale * 2)) return false;
     final (fg, halo) = _text(r.name, size * textScale, weight, kind);
     final w = fg.width, h = fg.height;
     // 이름 위치 둘레 여유(room)가 글자보다 충분히 커야 이름을 쓴다.
-    final room = r.room * k;
-    if (!force && (room * 4.2 < w || room * 2 < h)) return;
+    if (!force && !loose && (room * 4.2 < w || room * 2 < h)) return false;
+    if (!force && loose && side < w * 0.9 && room * 4.2 < w) return false;
     final c = r.label * k; // 화면 단위 좌표(겹침 검사용)
     final rect = Rect.fromCenter(center: c, width: w + 6, height: h + 2);
-    if (placed.any((p) => p.overlaps(rect))) return;
+    if (placed.any((p) => p.overlaps(rect))) return false;
     placed.add(rect);
     canvas.save();
     canvas.translate(r.label.dx, r.label.dy);
@@ -328,6 +380,7 @@ class MapPainter extends CustomPainter {
     halo.paint(canvas, o);
     fg.paint(canvas, o);
     canvas.restore();
+    return true;
   }
 
   (TextPainter, TextPainter) _text(String s, double size, FontWeight weight, int kind) {
