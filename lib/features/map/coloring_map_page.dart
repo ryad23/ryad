@@ -683,9 +683,12 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       isScrollControlled: true,
       builder: (c) => _VisitSheet(
         load: _visits,
+        tops: _tops,
         search: _search,
         scope: widget.scope == RegionScope.korea ? '국내' : '해외',
-        areaNote: _areaNote(),
+        topUnit: widget.scope == RegionScope.korea ? '시도' : '나라',
+        levels: [for (final l in widget.layers) (l.label, l.level)],
+        initialTab: _layer,
         autofocus: search,
       ),
     );
@@ -721,24 +724,65 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     return [for (final h in hits.take(80)) h.$2];
   }
 
-  /// 목록 위 설명: 지도에서 센 곳 수(같은 시군구 안의 기록은 한 곳으로 센다).
-  String _areaNote() {
-    final map = _map;
-    if (map == null) return '';
-    final t = _touched();
-    final groups = _groups;
-    if (_l.countGroups && groups != null) {
-      final g = groups.regions.where((r) => widget.store.isVisited(_key(r.code)) || t.sgg.contains(r.code)).length;
-      return '${_l.unit} $g곳에 남긴 기록이에요.';
+  /// 시도나 나라마다 단계별 전체 수(방문 기록 창에서 "몇 곳 중 몇 곳"을 보여 줄 때 쓴다).
+  Future<Map<String, List<int>>> _tops() async {
+    final out = <String, List<int>>{};
+    List<int> of(String t) => out[t] ??= [0, 0, 0];
+    Future<Map<String, dynamic>> json(String a) async =>
+        jsonDecode(await rootBundle.loadString(a)) as Map<String, dynamic>;
+    if (widget.scope == RegionScope.korea) {
+      final sgg = await RegionMap.loadAsset(widget.layers.first.asset);
+      for (final r in sgg.regions) {
+        of(r.code.substring(0, 2))[0]++;
+      }
+      final dir = widget.layers.map((l) => l.detailAssetDir).whereType<String>().firstOrNull;
+      if (dir != null) {
+        (await json('$dir/index.json')).forEach((c, n) => of(c.substring(0, 2))[1] += n as int);
+      }
+      final ri = _ri ?? await RiIndex.load();
+      ri.countBySido().forEach((sido, n) => of(sido)[2] += n);
+      return out;
     }
-    final n = map.regions
-        .where((r) => widget.store.isVisited(_key(r.code)) || t.sgg.contains(r.code) || t.sido.contains(r.code))
-        .length;
-    return '${_l.unit} $n곳에 남긴 기록이에요.';
+    final index = (await json('assets/maps/adm1/index.json')).cast<String, int>();
+    final grouped = <String>{};
+    for (final a in widget.layers.map((l) => l.detailCodesAsset).whereType<String>()) {
+      grouped.addAll((jsonDecode(await rootBundle.loadString(a)) as List).cast<String>());
+    }
+    final countries = await RegionMap.loadAsset(widget.layers.first.asset);
+    for (final r in countries.regions) {
+      of(r.code)[0] = 1;
+    }
+    final regionsAsset = widget.layers
+        .map((l) => l.asset)
+        .firstWhere((a) => a != widget.layers.first.asset, orElse: () => widget.layers.first.asset);
+    final regions = await RegionMap.loadAsset(regionsAsset);
+    final dir = widget.layers.map((l) => l.detailAssetDir).whereType<String>().firstOrNull;
+    for (final r in regions.regions) {
+      final t = of(r.code.split('-').first);
+      if (!r.code.contains('-')) continue;
+      if (grouped.contains(r.code) && dir != null) {
+        // 묶음(간사이 등)은 안쪽 도도부현이 지역, 그 안이 세부
+        final inner = await RegionMap.loadAsset('$dir/${r.code}.json');
+        t[1] += inner.regions.length;
+        for (final c in inner.regions) {
+          t[2] += index[c.code] ?? 1;
+        }
+      } else {
+        t[1]++;
+        t[2] += index[r.code] ?? 1;
+      }
+    }
+    return out;
   }
 
   /// 다녀온 곳 목록(이름과 상위 지역).
   Future<List<_Visit>> _visits() async {
+    // 단계 구분(_levelOf)에 묶음 목록이 필요하다. 지금 탭이 그 목록을 안 읽었으면 여기서 읽는다.
+    for (final a in widget.layers.map((l) => l.detailCodesAsset).whereType<String>()) {
+      if (!_detailCodes.containsKey(a)) {
+        _detailCodes[a] = (jsonDecode(await rootBundle.loadString(a)) as List).cast<String>().toSet();
+      }
+    }
     final prefix = '${widget.scope.name}:';
     final codes = {
       ...widget.store.visitedKeys,
@@ -782,8 +826,16 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
             _Visit(c, _ri?.nameOf(c) ?? c, '${nameOf(sgg.substring(0, 2))} ${nameOf(sgg)} ${emdName ?? ''}'.trim()),
           );
         }
+        out.last
+          ..level = _levelOf(c)
+          ..top = sgg.substring(0, 2)
+          ..topName = nameOf(sgg.substring(0, 2));
       } else if (widget.scope == RegionScope.korea && c.length == 5) {
-        out.add(_Visit(c, nameOf(c), nameOf(c.substring(0, 2))));
+        out.add(
+          _Visit(c, nameOf(c), nameOf(c.substring(0, 2)))
+            ..top = c.substring(0, 2)
+            ..topName = nameOf(c.substring(0, 2)),
+        );
       } else if (widget.scope == RegionScope.world && c.contains('-')) {
         final parts = c.split('-');
         final names = [nameOf(parts.first)];
@@ -798,9 +850,18 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
             names.add(n);
           }
         }
-        out.add(_Visit(c, leaf, names.join(' ')));
+        out.add(
+          _Visit(c, leaf, names.join(' '))
+            ..level = _levelOf(c)
+            ..top = parts.first
+            ..topName = names.first,
+        );
       } else {
-        out.add(_Visit(c, nameOf(c), ''));
+        out.add(
+          _Visit(c, nameOf(c), '')
+            ..top = widget.scope == RegionScope.korea ? c.substring(0, 2) : c
+            ..topName = nameOf(c),
+        );
       }
     }
     out.removeWhere((v) => v.name == v.code); // 지도에 없는 옛 코드
@@ -1637,28 +1698,47 @@ class _RiSheet extends StatelessWidget {
 }
 
 class _Visit {
-  const _Visit(this.code, this.name, this.parent);
+  _Visit(this.code, this.name, this.parent);
   final String code;
   final String name;
   final String parent;
+
+  /// 몇째 탭에 드는지(국내 시군구 0, 읍면동 1, 리 2 / 해외 나라 0, 지역 1, 세부 2)
+  int level = 0;
+
+  /// 묶는 단위(국내 시도, 해외 나라) 코드와 이름
+  String top = '';
+  String topName = '';
+
+  /// 묶음 이름을 뺀 상위 지역(같은 줄에 옅게)
+  String get rest => parent.startsWith(topName) ? parent.substring(topName.length).trim() : parent;
 }
 
 /// 다녀온 곳 목록과 지역 찾기. 줄을 누르면 그 코드를 돌려주고 닫힌다.
+/// 지도와 같은 단계 탭으로 나눠 보고, 시도(국내)나 나라(해외)로 묶는다. 하나만 골라 몇 곳 중 몇 곳인지도 본다.
 class _VisitSheet extends StatefulWidget {
   const _VisitSheet({
     required this.load,
+    required this.tops,
     required this.search,
     required this.scope,
-    required this.areaNote,
+    required this.topUnit,
+    required this.levels,
+    required this.initialTab,
     this.autofocus = false,
   });
 
   final bool autofocus;
 
   final Future<List<_Visit>> Function() load;
+  final Future<Map<String, List<int>>> Function() tops;
   final Future<List<_Visit>> Function(String q) search;
   final String scope;
-  final String areaNote;
+  final String topUnit;
+
+  /// (탭 이름, 단계)
+  final List<(String, int)> levels;
+  final int initialTab;
 
   @override
   State<_VisitSheet> createState() => _VisitSheetState();
@@ -1666,8 +1746,49 @@ class _VisitSheet extends StatefulWidget {
 
 class _VisitSheetState extends State<_VisitSheet> {
   late final Future<List<_Visit>> _visits = widget.load();
+  late final Future<Map<String, List<int>>> _totals = widget.tops().catchError((_) => <String, List<int>>{});
+  late int _tab = widget.initialTab.clamp(0, widget.levels.length - 1);
+  String? _top;
   String _q = '';
   Future<List<_Visit>>? _found;
+
+  int get _level => widget.levels[_tab].$2;
+
+  Future<void> _pickTop(List<_Visit> all) async {
+    final byTop = <String, (String, int)>{};
+    for (final v in all) {
+      final cur = byTop[v.top];
+      byTop[v.top] = (v.topName, (cur?.$2 ?? 0) + 1);
+    }
+    final tops = byTop.entries.toList()..sort((a, b) => a.value.$1.compareTo(b.value.$1));
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (c) => ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.7),
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            _TopRow(
+              label: '모든 ${widget.topUnit}',
+              count: all.length,
+              selected: _top == null,
+              onTap: () => Navigator.pop(c, ''),
+            ),
+            for (final e in tops)
+              _TopRow(
+                label: e.value.$1,
+                count: e.value.$2,
+                selected: _top == e.key,
+                onTap: () => Navigator.pop(c, e.key),
+              ),
+            SizedBox(height: MediaQuery.paddingOf(c).bottom + 8),
+          ],
+        ),
+      ),
+    );
+    if (picked != null) setState(() => _top = picked.isEmpty ? null : picked);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1675,17 +1796,19 @@ class _VisitSheetState extends State<_VisitSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
         child: FutureBuilder<List<_Visit>>(
           future: searching ? _found : _visits,
           builder: (context, snap) {
-            final list = snap.data;
+            final data = snap.data;
+            final all = searching ? data : data?.where((v) => _top == null || v.top == _top).toList();
+            final list = searching ? data : all?.where((v) => v.level == _level).toList();
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                   child: TextField(
                     key: const Key('region-search'),
                     autofocus: widget.autofocus,
@@ -1704,22 +1827,74 @@ class _VisitSheetState extends State<_VisitSheet> {
                     }),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        searching
-                            ? '찾은 지역${list == null ? '' : ' ${list.length}곳'}'
-                            : '${widget.scope} 방문 기록${list == null ? '' : ' ${list.length}건'}',
-                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5),
-                      ),
-                      if (!searching && (list?.isNotEmpty ?? false) && widget.areaNote.isNotEmpty)
-                        Text(widget.areaNote, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-                    ],
+                if (searching)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                    child: Text(
+                      '찾은 지역${list == null ? '' : ' ${list.length}곳'}',
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5),
+                    ),
+                  )
+                else ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${widget.scope} 방문 기록',
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5),
+                          ),
+                        ),
+                        if (data != null && data.isNotEmpty)
+                          TextButton.icon(
+                            key: const Key('visit-top'),
+                            onPressed: () => _pickTop(data),
+                            iconAlignment: IconAlignment.end,
+                            icon: const Icon(Icons.expand_more, size: 20),
+                            label: Text(
+                              _top == null ? '모든 ${widget.topUnit}' : data.firstWhere((v) => v.top == _top).topName,
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
+                  _Tabs(
+                    labels: [
+                      for (final (label, lv) in widget.levels)
+                        all == null ? label : '$label ${all.where((v) => v.level == lv).length}',
+                    ],
+                    selected: _tab,
+                    onSelect: (i) => setState(() => _tab = i),
+                  ),
+                  if (_top != null)
+                    FutureBuilder<Map<String, List<int>>>(
+                      future: _totals,
+                      builder: (context, t) {
+                        final total = t.data?[_top]?[_level] ?? 0;
+                        final n = list?.length ?? 0;
+                        final name = data!.firstWhere((v) => v.top == _top).topName;
+                        final label = widget.levels[_tab].$1;
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                          child: Text.rich(
+                            TextSpan(
+                              text: total > 0 ? '$name $label $total곳 중 ' : '$name $label ',
+                              children: [
+                                TextSpan(
+                                  text: '$n곳',
+                                  style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.ink),
+                                ),
+                                const TextSpan(text: '을 다녀왔어요'),
+                              ],
+                            ),
+                            style: const TextStyle(fontSize: 14.5, color: AppColors.muted),
+                          ),
+                        );
+                      },
+                    ),
+                ],
                 const Divider(),
                 if (list == null)
                   const Padding(
@@ -1732,43 +1907,14 @@ class _VisitSheetState extends State<_VisitSheet> {
                     child: Text(
                       searching
                           ? '"${_q.trim()}"에 맞는 지역이 없어요. 띄어쓰기 없이 지역 이름 일부만 넣어 보세요.'
-                          : '아직 기록한 곳이 없어요. 위에서 지역을 찾거나 지도에서 고른 뒤 칠하기를 누르세요.',
+                          : (data?.isEmpty ?? true)
+                          ? '아직 기록한 곳이 없어요. 위에서 지역을 찾거나 지도에서 고른 뒤 칠하기를 누르세요.'
+                          : '${widget.levels[_tab].$1} 단계에는 아직 기록이 없어요.',
                       style: const TextStyle(fontSize: 14.5, color: AppColors.muted, height: 1.5),
                     ),
                   )
                 else
-                  Flexible(
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: list.length,
-                      separatorBuilder: (_, _) => const Divider(indent: 20),
-                      itemBuilder: (context, i) {
-                        final v = list[i];
-                        return InkWell(
-                          onTap: () => Navigator.pop(context, v.code),
-                          child: Container(
-                            constraints: const BoxConstraints(minHeight: 56),
-                            padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(v.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                                      if (v.parent.isNotEmpty)
-                                        Text(v.parent, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-                                    ],
-                                  ),
-                                ),
-                                const Icon(Icons.chevron_right, color: AppColors.muted),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+                  Flexible(child: searching ? _flat(list) : _grouped(list)),
                 SizedBox(height: MediaQuery.paddingOf(context).bottom + 8),
               ],
             );
@@ -1777,6 +1923,101 @@ class _VisitSheetState extends State<_VisitSheet> {
       ),
     );
   }
+
+  Widget _row(_Visit v, String sub) => InkWell(
+    onTap: () => Navigator.pop(context, v.code),
+    child: Container(
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
+      alignment: Alignment.centerLeft,
+      child: Text.rich(
+        TextSpan(
+          text: v.name,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.ink),
+          children: [
+            if (sub.isNotEmpty)
+              TextSpan(
+                text: '  $sub',
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w400, color: AppColors.muted),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _flat(List<_Visit> list) => ListView.separated(
+    shrinkWrap: true,
+    itemCount: list.length,
+    separatorBuilder: (_, _) => const Divider(indent: 20),
+    itemBuilder: (context, i) => _row(list[i], list[i].parent),
+  );
+
+  /// 시도나 나라 이름 아래로 묶는다(한 곳만 골랐으면 묶음 줄은 없다).
+  Widget _grouped(List<_Visit> list) {
+    final items = <Widget>[];
+    String? cur;
+    final counts = <String, int>{};
+    for (final v in list) {
+      counts[v.top] = (counts[v.top] ?? 0) + 1;
+    }
+    for (final v in list) {
+      if (_top == null && v.top != cur) {
+        cur = v.top;
+        items.add(
+          Container(
+            color: AppColors.paper,
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    v.topName,
+                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.muted),
+                  ),
+                ),
+                Text('${counts[v.top]}곳', style: const TextStyle(fontSize: 13.5, color: AppColors.muted)),
+              ],
+            ),
+          ),
+        );
+      } else if (items.isNotEmpty) {
+        items.add(const Divider(indent: 20));
+      }
+      items.add(_row(v, v.level == 0 && _top == null ? '' : v.rest));
+    }
+    return ListView(shrinkWrap: true, children: items);
+  }
+}
+
+class _TopRow extends StatelessWidget {
+  const _TopRow({required this.label, required this.count, required this.selected, required this.onTap});
+
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: Container(
+      constraints: const BoxConstraints(minHeight: 50),
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 16, fontWeight: selected ? FontWeight.w700 : FontWeight.w500),
+            ),
+          ),
+          Text('$count건', style: const TextStyle(fontSize: 14, color: AppColors.muted)),
+          SizedBox(width: 32, child: selected ? const Icon(Icons.check, size: 20, color: AppColors.tint) : null),
+        ],
+      ),
+    ),
+  );
 }
 
 /// 아래 창을 손가락으로 끌어내려 닫는다. 조금만 끌면 제자리로 돌아온다.

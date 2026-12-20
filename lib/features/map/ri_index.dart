@@ -50,6 +50,16 @@ class RiIndex {
   /// 리 전체 수.
   int get total => _emdOfRi.length;
 
+  /// 시도(법정동 코드 앞 두 자리)마다 리 수.
+  Map<String, int> countBySido() {
+    final out = <String, int>{};
+    for (final c in _emdOfRi.keys) {
+      final s = c.substring(1, 3);
+      out[s] = (out[s] ?? 0) + 1;
+    }
+    return out;
+  }
+
   String? nameOf(String riCode) {
     final emd = _emdOfRi[riCode];
     if (emd == null) return null;

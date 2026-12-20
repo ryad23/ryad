@@ -127,3 +127,5 @@ npx mapshaper HangJeongDong_ver20261001.geojson -dissolve sgg copy-fields=sggnm,
 - 이름: 병음, 태국어, 캄보디아어, 라오어, 몽골어는 `tool/translit_asia.py`, 베트남어, 독일어, 필리핀(스페인어식)은 hangulize
   (`HANGULIZE_BIN`: 줄마다 `언어<TAB>낱말`을 받아 `hangulize.Hangulize`로 답하는 작은 Go 프로그램).
 
+- 나라와 몇몇 지역 이름은 `name_fix.json`(코드 → 한국에서 흔히 쓰는 이름: 대만, 중국, 북한, 호주, 튀르키예 등)을
+  `build_name_ko.py apply` 마지막에 덮어쓴다. world.json도 이 단계에서 고친다.

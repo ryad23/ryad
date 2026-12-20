@@ -23,6 +23,8 @@ ADM = os.path.join(ROOT, 'assets/maps/adm1')
 REGIONS = os.path.join(ROOT, 'assets/maps/world_regions.json')
 MANUAL = os.path.join(ROOT, 'data/boundaries/name_ko_manual.json')
 OUT = os.path.join(ROOT, 'data/boundaries/name_ko.json')
+WORLD = os.path.join(ROOT, 'assets/maps/world.json')
+FIX = os.path.join(ROOT, 'data/boundaries/name_fix.json')  # 코드 → 한국에서 흔히 쓰는 이름(대만, 중국, 북한 등). 맨 마지막에 덮어쓴다
 ORIG = os.path.join(ROOT, 'data/boundaries/name_orig.json')  # 코드 → 원래 이름(다시 돌려도 원래 이름에서 시작)
 
 HAN = re.compile('[가-힣]')
@@ -301,6 +303,17 @@ def apply():
         json.dump(d, open(f, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     json.dump(dict(sorted(orig.items())), open(ORIG, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
     print('바꾼 이름', changed)
+    fix = json.load(open(FIX, encoding='utf-8'))
+    for f in sorted(glob.glob(os.path.join(ADM, '*.json'))) + [REGIONS, WORLD]:
+        if f.endswith(('index.json', 'grouped.json')):
+            continue
+        d = json.load(open(f, encoding='utf-8'))
+        hit = [r for r in d['regions'] if r['code'] in fix and r['name'] != fix[r['code']]]
+        for r in hit:
+            r['name'] = fix[r['code']]
+        if hit:
+            json.dump(d, open(f, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+            print('고친 이름', os.path.basename(f), len(hit))
 
 
 if __name__ == '__main__':

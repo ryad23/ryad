@@ -56,5 +56,5 @@ class WorldMapScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      ColoringMapPage(title: '해외 여행', scope: RegionScope.world, layers: layers, initialLayer: 1, store: store);
+      ColoringMapPage(title: '해외 여행', scope: RegionScope.world, layers: layers, initialLayer: 2, store: store);
 }

@@ -287,8 +287,20 @@ void main() {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
-      expect(find.text('국내 방문 기록 1건'), findsOneWidget);
-      await tester.tap(find.text('종로구').last);
+      expect(find.text('국내 방문 기록'), findsOneWidget);
+      expect(find.text('시군구 1'), findsOneWidget); // 단계마다 탭, 시도로 묶는다
+      expect(find.text('읍면동 0'), findsOneWidget);
+      expect(find.text('서울특별시'), findsOneWidget);
+      // 시도 하나를 고르면 몇 곳 중 몇 곳인지 보인다
+      await tester.tap(find.byKey(const Key('visit-top')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('서울특별시').last);
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text('서울특별시 시군구 25곳 중 1곳을 다녀왔어요', findRichText: true), findsOneWidget);
+      await tester.tap(find.text('종로구', findRichText: true).last);
       for (var i = 0; i < 30; i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
@@ -307,7 +319,7 @@ void main() {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
-      await tester.tap(find.text('강남구').last);
+      await tester.tap(find.textContaining('강남구  ', findRichText: true).first);
       for (var i = 0; i < 30; i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
