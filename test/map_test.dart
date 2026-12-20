@@ -158,7 +158,7 @@ void main() {
       final files = Directory('assets/maps/adm1')
           .listSync()
           .whereType<File>()
-          .where((f) => !f.path.endsWith('index.json'));
+          .where((f) => !f.path.endsWith('index.json') && !f.path.endsWith('grouped.json'));
       for (final f in [...files, File(WorldMapScreen.regionsAsset)]) {
         for (final r in loadMap(f.path).regions) {
           expect(hangul.hasMatch(r.name), isTrue, reason: '${r.code} ${r.name}');
@@ -236,31 +236,34 @@ void main() {
       return store;
     }
 
-    testWidgets('시도를 누르면 고르기만 하고, 칠하기 버튼으로 칠해 저장한다', (tester) async {
+    testWidgets('시군구를 누르면 고르기만 하고, 칠하기 버튼으로 칠해 저장한다', (tester) async {
       final store = await pumpKorea(tester);
-      expect(find.text('지도에서 시도를 골라 칠해 보세요', findRichText: true), findsOneWidget);
-      await tapRegion(tester, sido, '11');
-      expect(store.isVisited('korea:11'), isFalse); // 누르기만 해서는 안 칠한다
+      expect(find.text('시군구'), findsOneWidget); // 탭: 시군구, 읍면동, 리
+      expect(find.text('읍면동'), findsOneWidget);
+      expect(find.text('리'), findsOneWidget);
+      expect(find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true), findsOneWidget);
+      await tapRegion(tester, sgg, '11110');
+      expect(store.isVisited('korea:11110'), isFalse); // 누르기만 해서는 안 칠한다
+      expect(find.text('리 고르기'), findsNothing); // 시군구 탭에는 리 버튼이 없다
       await tester.tap(find.text('칠하기'));
       await tester.pump();
-      expect(store.isVisited('korea:11'), isTrue);
-      expect(find.text('시도 16곳 중 1곳을 다녀왔어요', findRichText: true), findsOneWidget);
-      expect(find.text('서울특별시', findRichText: true), findsWidgets); // 선택 패널
+      expect(store.isVisited('korea:11110'), isTrue);
+      expect(find.text('시군구 256곳 중 1곳을 다녀왔어요', findRichText: true), findsOneWidget);
       final reopened = await tester.runAsync(VisitStore.load);
-      expect(reopened!.isVisited('korea:11'), isTrue);
+      expect(reopened!.isVisited('korea:11110'), isTrue);
     });
 
     testWidgets('아래 창은 뒤로가기나 끌어내리기로 닫힌다', (tester) async {
       await pumpKorea(tester);
       final panel = find.byKey(const Key('selection-panel'));
-      await tapRegion(tester, sido, '11');
+      await tapRegion(tester, sgg, '11110');
       expect(panel, findsOneWidget);
       expect(BackGuard.handle(RegionScope.korea.index), isTrue);
       await tester.pump();
       expect(panel, findsNothing);
       expect(BackGuard.handle(RegionScope.korea.index), isFalse); // 닫을 창이 없으면 앱이 받는다
 
-      await tapRegion(tester, sido, '11');
+      await tapRegion(tester, sgg, '11110');
       await tester.drag(find.byKey(const Key('selection-panel')), const Offset(0, 30)); // 조금만 끌면 돌아온다
       await tester.pumpAndSettle();
       expect(panel, findsOneWidget);
@@ -269,11 +272,8 @@ void main() {
       expect(panel, findsNothing);
     });
 
-    testWidgets('시군구로 바꾸면 시군구 단위로 칠한다', (tester) async {
+    testWidgets('다녀온 곳 목록과 찾기로 시군구를 고른다', (tester) async {
       final store = await pumpKorea(tester);
-      await tester.tap(find.text('시군구'));
-      await tester.pump();
-      await waitFor(tester, find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true));
       await tapRegion(tester, sgg, '11110');
       await tester.tap(find.text('칠하기'));
       await tester.pump();
@@ -316,14 +316,10 @@ void main() {
       expect(find.textContaining('강남구', findRichText: true), findsWidgets);
     });
 
-    testWidgets('확대하면 읍면동이 저절로 보이고 따로 칠한다', (tester) async {
+    testWidgets('읍면동 탭에서는 읍면동 단위로 칠한다', (tester) async {
       final store = await pumpKorea(tester);
-      await tester.tap(find.text('시군구'));
-      await waitFor(tester, find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true));
-      await tapRegion(tester, sgg, '11110');
-      expect(find.byKey(const Key('detail-switch')), findsNothing); // 나누기 스위치가 없다
-      await tester.tap(find.byTooltip('닫기').first);
-      await tester.pump();
+      await tester.tap(find.text('읍면동'));
+      await waitFor(tester, find.text('지도에서 읍면동을 골라 칠해 보세요', findRichText: true));
       await zoomAt(tester, sgg, '11110', 30);
       final emd = loadMap('assets/maps/emd/11110.json');
       await tapRegion(tester, emd, 'H1111053000'); // 사직동
@@ -331,17 +327,18 @@ void main() {
       await tester.pump();
       expect(store.isVisited('korea:H1111053000'), isTrue);
       expect(find.textContaining('사직동', findRichText: true), findsWidgets);
-      expect(find.text('종로구 전체 보기'), findsOneWidget);
+      expect(find.textContaining('곳 중 1곳을 다녀왔어요', findRichText: true), findsOneWidget);
     });
 
-    testWidgets('읍면에서 리를 고르면 기록된다', (tester) async {
+    testWidgets('리 탭에서 읍면을 누르면 리를 고른다', (tester) async {
       final store = await pumpKorea(tester);
-      await tester.tap(find.text('시군구'));
-      await waitFor(tester, find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true));
+      await tester.tap(find.text('리'));
+      await waitFor(tester, find.text('지도에서 리를 골라 칠해 보세요', findRichText: true));
       await zoomAt(tester, sgg, '41820', 8); // 가평군
       final emd = loadMap('assets/maps/emd/41820.json');
       await tapRegion(tester, emd, 'H4182025000'); // 가평읍: 고르기만
       expect(store.isVisited('korea:H4182025000'), isFalse);
+      expect(find.text('칠하기'), findsNothing); // 리 탭에서는 읍면을 칠하지 않는다
       await tester.tap(find.text('리 고르기'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('읍내리'));
@@ -350,7 +347,7 @@ void main() {
       expect(find.text('14곳 중 1곳을 골랐어요'), findsOneWidget);
     });
 
-    testWidgets('해외는 처음부터 지역별로 칠하고, 확대하면 그 안도 칠한다', (tester) async {
+    testWidgets('해외는 나라, 지역, 세부 탭으로 나눠 칠한다', (tester) async {
       final store = await VisitStore.load();
       await tester.pumpWidget(
         MaterialApp(
@@ -365,74 +362,56 @@ void main() {
         ),
       );
       await waitFor(tester, find.byKey(const Key('coloring-map')));
-      final wr = loadMap(WorldMapScreen.regionsAsset);
-      final kanto = wr.regions.firstWhere((r) => r.group == 'JPN' && r.name == '간토');
-      await tapRegion(tester, wr, kanto.code);
-      expect(find.byKey(const Key('detail-switch')), findsNothing); // 나누기 스위치가 없다
-      expect(find.textContaining('간토', findRichText: true), findsWidgets);
-      await tester.tap(find.text('칠하기'));
-      await tester.pump();
-      expect(store.isVisited('world:${kanto.code}'), isTrue);
+      Future<void> settle([int n = 40]) async {
+        for (var i = 0; i < n; i++) {
+          await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+          await tester.pump();
+        }
+      }
 
-      // 칠한 뒤에는 기록 삭제가 맨 왼쪽, 다른 색도 고를 수 있다
-      final del = tester.getTopLeft(find.text('기록 삭제'));
-      expect(del.dx, lessThan(tester.getTopLeft(find.text('일본 전체 보기')).dx));
-      await tester.tap(find.bySemanticsLabel('파랑으로 칠하기'));
-      await tester.pump();
-      expect(store.colorOf('world:${kanto.code}'), 3);
-
-      // 나라 전체 보기 → 나라 전체 칠하기
-      await tester.tap(find.text('일본 전체 보기'));
-      await tester.pump();
+      // 나라 탭: 나라 전체를 칠한다
+      await tapRegion(tester, world, 'JPN');
       await tester.tap(find.text('칠하기'));
       await tester.pump();
       expect(store.isVisited('world:JPN'), isTrue);
-      await tester.tap(find.byTooltip('닫기').first);
+      await tester.tap(find.text('기록 삭제'));
       await tester.pump();
 
-      // 크게 확대하면 간토 안의 도도부현이 저절로 보이고 고를 수 있다
-      final view = find.byKey(const Key('coloring-map'));
-      final fit = MapFit(tester.getSize(view), world.size);
-      final target = fit.toLocal(kanto.label);
-      final center = tester.getSize(view).center(Offset.zero);
-      tester
-          .widget<InteractiveViewer>(find.byType(InteractiveViewer))
-          .transformationController!
-          .value = Matrix4.identity()
-        ..translateByDouble(center.dx - target.dx * 40, center.dy - target.dy * 40, 0, 1)
-        ..scaleByDouble(40, 40, 1, 1);
-      for (var i = 0; i < 40; i++) {
-        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
-        await tester.pump();
-      }
+      // 지역 탭: 묶어 둔 지방(간토) 안의 도도부현을 바로 고른다
+      await tester.tap(find.text('지역'));
+      await settle();
+      final wr = loadMap(WorldMapScreen.regionsAsset);
+      final kanto = wr.regions.firstWhere((r) => r.group == 'JPN' && r.name == '간토');
+      await tester.runAsync(() => rootBundle.loadString('assets/maps/adm1/${kanto.code}.json'));
+      await zoomAt(tester, wr, kanto.code, 3);
+      await settle();
       final kantoIn = loadMap('assets/maps/adm1/${kanto.code}.json');
       final tochigi = kantoIn.regions.firstWhere((r) => r.name == '도치기현');
       await tapRegion(tester, kantoIn, tochigi.code);
-      expect(find.text('간토 전체 보기'), findsOneWidget);
       expect(find.textContaining('일본 간토', findRichText: true), findsWidgets);
       await tester.tap(find.text('칠하기'));
       await tester.pump();
       expect(store.isVisited('world:${tochigi.code}'), isTrue);
+      // 칠한 뒤에는 기록 삭제가 맨 왼쪽, 다른 색도 고를 수 있다
+      expect(tester.getTopLeft(find.text('기록 삭제')).dx, lessThan(tester.getTopLeft(find.text('사진 넣기')).dx));
+      await tester.tap(find.bySemanticsLabel('파랑으로 칠하기'));
+      await tester.pump();
+      expect(store.colorOf('world:${tochigi.code}'), 3);
       await tester.tap(find.byTooltip('닫기').first);
       await tester.pump();
 
-      // 더 확대하면 도도부현 안의 시정촌까지 고른다
+      // 세부 탭: 크게 확대하면 시정촌까지 고른다
+      await tester.tap(find.text('세부'));
+      await settle();
       final inTochigi = loadMap('assets/maps/adm1/${tochigi.code}.json');
       await tester.runAsync(() => rootBundle.loadString('assets/maps/adm1/${tochigi.code}.json'));
       final city = inTochigi.regions.firstWhere((r) => r.name == '우쓰노미야시');
-      final t2 = fit.toLocal(city.label);
-      tester
-          .widget<InteractiveViewer>(find.byType(InteractiveViewer))
-          .transformationController!
-          .value = Matrix4.identity()
-        ..translateByDouble(center.dx - t2.dx * 150, center.dy - t2.dy * 150, 0, 1)
-        ..scaleByDouble(150, 150, 1, 1);
-      for (var i = 0; i < 60; i++) {
-        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
-        await tester.pump();
-      }
+      await zoomAt(tester, inTochigi, city.code, 150);
+      await settle(60);
+      await zoomAt(tester, inTochigi, city.code, 150);
+      await settle(60);
       await tapRegion(tester, inTochigi, city.code);
-      expect(find.text('도치기현 전체 보기'), findsOneWidget);
+      expect(find.textContaining('도치기현', findRichText: true), findsWidgets);
       await tester.tap(find.text('칠하기'));
       await tester.pump();
       expect(store.isVisited('world:${city.code}'), isTrue);
@@ -446,23 +425,23 @@ void main() {
           ),
         );
       final store = await pumpKorea(tester, pick: () async => src);
-      await tapRegion(tester, sido, '11'); // 서울 고르기
+      await tapRegion(tester, sgg, '11110'); // 종로구 고르기
       await tester.tap(find.text('사진 넣기'));
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
       await tester.pump();
-      expect(photos.hasPhoto('korea:11'), isTrue);
+      expect(photos.hasPhoto('korea:11110'), isTrue);
       expect(find.text('사진 바꾸기'), findsOneWidget);
 
-      await tapRegion(tester, sido, '11'); // 다시 누르면 선택만 풀리고 기록은 그대로
+      await tapRegion(tester, sgg, '11110'); // 다시 누르면 선택만 풀리고 기록은 그대로
       expect(find.byKey(const Key('selection-panel')), findsNothing);
-      expect(store.isVisited('korea:11'), isTrue);
-      await tapRegion(tester, sido, '11');
+      expect(store.isVisited('korea:11110'), isTrue);
+      await tapRegion(tester, sgg, '11110');
 
       await tester.tap(find.text('사진만 빼기'));
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
-      expect(photos.hasPhoto('korea:11'), isFalse);
-      expect(store.isVisited('korea:11'), isTrue);
+      expect(photos.hasPhoto('korea:11110'), isFalse);
+      expect(store.isVisited('korea:11110'), isTrue);
     });
   });
 }

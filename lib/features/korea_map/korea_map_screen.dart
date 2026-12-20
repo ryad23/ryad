@@ -13,22 +13,41 @@ class KoreaMapScreen extends StatelessWidget {
   static const sidoAsset = 'assets/maps/korea_sido.json';
   static const sggAsset = 'assets/maps/korea_sgg.json';
 
+  static const emdDir = 'assets/maps/emd';
+
+  /// 단계별 탭: 시군구(시도와 시군구), 읍면동, 리.
   static const layers = [
-    MapLayer(label: '시도', asset: sidoAsset, unit: '시도'),
+    MapLayer(label: '시군구', asset: sggAsset, unit: '시군구', groupAsset: sidoAsset, maxZoom: 40, showBack: false),
     MapLayer(
-      label: '시군구',
+      label: '읍면동',
       asset: sggAsset,
-      unit: '시군구',
+      unit: '읍면동',
       groupAsset: sidoAsset,
-      detailAssetDir: 'assets/maps/emd',
-      // 확대해서 시군구가 화면에 크게 보이면 읍면동이 저절로 보인다.
+      detailAssetDir: emdDir,
       autoDetail: true,
-      autoDetailPx: 90,
-      maxZoom: 40,
+      detailAlways: true,
+      level: 1,
+      countPrefix: 'H',
+      maxZoom: 60,
+      showBack: false,
+    ),
+    MapLayer(
+      label: '리',
+      asset: sggAsset,
+      unit: '리',
+      groupAsset: sidoAsset,
+      detailAssetDir: emdDir,
+      autoDetail: true,
+      detailAlways: true,
+      level: 2,
+      riOnly: true,
+      countPrefix: 'L',
+      maxZoom: 60,
+      showBack: false,
     ),
   ];
 
   @override
   Widget build(BuildContext context) =>
-      ColoringMapPage(title: '국내 여행', scope: RegionScope.korea, layers: layers, initialLayer: 1, store: store);
+      ColoringMapPage(title: '국내 여행', scope: RegionScope.korea, layers: layers, store: store);
 }

@@ -34,7 +34,31 @@ class MapLayer {
     this.maxZoom = 24,
     this.groupLabelZoom = 2.2,
     this.adaptiveGroupLabels = false,
+    this.level = 0,
+    this.detailAlways = false,
+    this.detailCodesAsset,
+    this.riOnly = false,
+    this.countPrefix,
+    this.showBack = true,
   });
+
+  /// 이 탭이 칠하는 단계(0부터). 찾기에서 고른 곳에 맞는 탭을 고를 때 쓴다.
+  final int level;
+
+  /// 확대하지 않아도 처음부터 안쪽 지역을 보인다(국내 읍면동 탭, 해외 지역 탭).
+  final bool detailAlways;
+
+  /// 안쪽으로 나눌 지역 코드 목록 자산(JSON 배열). 없으면 목록(index.json)에 있는 모든 지역.
+  final String? detailCodesAsset;
+
+  /// 리 탭: 읍면을 누르면 리를 고르고, 읍면 자체는 칠하지 않는다.
+  final bool riOnly;
+
+  /// 진행률을 이 글자로 시작하는 코드(국내 'H' 읍면동, 'L' 리)로 센다.
+  final String? countPrefix;
+
+  /// 아래 판에 '<위 지역> 전체 보기' 버튼을 둔다.
+  final bool showBack;
 
   /// 전환 버튼에 쓰는 이름.
   final String label;
@@ -128,6 +152,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   /// 나눠 칠할 수 있는 지역 코드 목록(자산 폴더의 index.json). 없으면 모든 지역.
   Map<String, int>? _detailIndex;
   final _indexTried = <String>{};
+  final _detailCodes = <String, Set<String>>{};
 
   /// 지도 칸 크기(그리는 중에 알게 된다).
   Size? _viewSize;
@@ -198,13 +223,22 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     if (l.detailAssetDir == null) return null;
     if (!l.autoDetail) return _prefs.isDetailed(code) ? _maps[_detailAsset(code)] : null;
     if (!(_detailIndex?.containsKey(code) ?? false)) return null;
+    final only = l.detailCodesAsset;
+    if (only != null && !(_detailCodes[only]?.contains(code) ?? false)) return null;
     final r = _shapeOf(code), size = _viewSize, map = _map;
     if (r == null || size == null || map == null) return null;
+    if (!_shown(r.bounds)) return null; // 화면 밖은 읽지 않는다
     final k = MapFit(size, map.size).scale * _zoom.value;
-    if (r.bounds.longestSide * k < l.autoDetailPx) return null; // 화면에서 충분히 클 때만
+    if (!l.detailAlways && r.bounds.longestSide * k < l.autoDetailPx) return null; // 화면에서 충분히 클 때만
     final m = _maps[_detailAsset(code)];
     if (m == null) _requestDetail(code);
     return m;
+  }
+
+  /// 지금 화면(여유 포함)에 보이는 지도 범위와 겹치는지.
+  bool _shown(Rect b) {
+    final v = _view.rect;
+    return v == null || v.overlaps(b);
   }
 
   final _detailPending = <String, DateTime>{};
@@ -260,6 +294,16 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
             if (mounted) setState(() => _detailIndex = (jsonDecode(raw) as Map<String, dynamic>).cast<String, int>());
           })
           .catchError((Object _) {}); // 목록이 없으면 모든 지역을 나눌 수 있다고 본다
+    }
+    final only = l.detailCodesAsset;
+    if (only != null && !_detailCodes.containsKey(only)) {
+      try {
+        final raw = await rootBundle.loadString(only);
+        if (!mounted) return;
+        setState(() => _detailCodes[only] = (jsonDecode(raw) as List).cast<String>().toSet());
+      } catch (_) {
+        _detailCodes[only] = {};
+      }
     }
     final assets = [
       l.asset,
@@ -536,10 +580,26 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     _flyTo(_viewAt(fit.toLocal(b.center), z, anchorY: 0.38));
   }
 
+  /// 코드가 어느 탭 단계의 지역인지. 국내: 시도와 시군구 0, 읍면동 1, 리 2. 해외: 나라 0, 지역 1, 그 아래 2.
+  int _levelOf(String code) {
+    if (widget.scope == RegionScope.korea) {
+      return code.startsWith('L') ? 2 : (code.startsWith('H') ? 1 : 0);
+    }
+    final parts = code.split('-');
+    if (parts.length == 1) return 0;
+    if (parts.length == 2) return 1;
+    // 묶음(간사이 등) 안의 도도부현은 지역 탭에 있다
+    final grouped = widget.layers.map((l) => l.detailCodesAsset).whereType<String>().map((a) => _detailCodes[a]);
+    final parent = parts.take(parts.length - 1).join('-');
+    return parts.length == 3 && grouped.any((g) => g?.contains(parent) ?? false) ? 1 : 2;
+  }
+
   /// 목록에서 고른 곳으로 지도를 옮기고 그곳을 고른다.
   Future<void> _goTo(String code) async {
-    if (widget.scope == RegionScope.korea && code.length != 2) {
-      final want = widget.layers.indexWhere((l) => l.detailAssetDir != null);
+    {
+      final lv = _levelOf(code);
+      var want = widget.layers.indexWhere((l) => l.level == lv);
+      if (want < 0) want = widget.layers.indexWhere((l) => l.detailAssetDir != null);
       if (want >= 0 && want != _layer) {
         setState(() {
           _layer = want;
@@ -769,7 +829,14 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                 final t = _touched();
                 RegionFill fill(String c) => _fill(c, t);
                 final groups = _groups;
-                final count = _l.countGroups && groups != null
+                final prefix = _l.countPrefix;
+                final scopePrefix = '${widget.scope.name}:$prefix';
+                final count = prefix != null
+                    ? {
+                        ...widget.store.visitedKeys.where((k) => k.startsWith(scopePrefix)),
+                        ...?_photos?.keys.where((k) => k.startsWith(scopePrefix)),
+                      }.length
+                    : _l.countGroups && groups != null
                     ? groups.regions
                           .where(
                             (g) =>
@@ -793,7 +860,13 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                     _Header(
                       title: widget.title,
                       visited: count,
-                      total: _l.countGroups && groups != null ? groups.regions.length : map.regions.length,
+                      total: prefix == 'H'
+                          ? (_detailIndex?.values.fold<int>(0, (a, b) => a + b) ?? 0)
+                          : prefix == 'L'
+                          ? (_ri?.total ?? 0)
+                          : _l.countGroups && groups != null
+                          ? groups.regions.length
+                          : map.regions.length,
                       unit: _l.unit,
                       layers: widget.layers.map((l) => l.label).toList(),
                       layer: _layer,
@@ -926,7 +999,11 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                   ? _map?.regions.where((r) => r.group == sel.code).length
                   : null));
     final colorIndex = widget.store.colorOf(key);
-    final status = visited
+    final status = _l.riOnly && ris.isEmpty
+        ? (isEmd ? '동에는 리가 없어요. 읍이나 면을 골라 주세요' : '확대해서 읍이나 면을 골라 주세요')
+        : _l.riOnly && riDone == 0
+        ? '리 ${ris.length}곳'
+        : visited
         ? '다녀왔어요'
         : riDone > 0
         ? '리 ${ris.length}곳 중 $riDone곳을 다녀왔어요'
@@ -935,7 +1012,9 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
               ? '${_l.detailUnit} $detailTotal곳 중 $inside곳을 다녀왔어요'
               : '안쪽 ${widget.scope == RegionScope.korea && sel.code.length == 2 ? '시군구' : _l.detailUnit} $inside곳을 다녀왔어요')
         : '방문 기록 없음';
+    final riTab = _l.riOnly;
     return _RegionCard(
+      paintable: !riTab,
       title: sel.name,
       path: path,
       status: status,
@@ -952,8 +1031,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       detailHint: _l.detailHint
           .replaceAll('{name}', withObj(sel.name))
           .replaceAll('{n}개', detailTotal == null ? '큰' : '$detailTotal개'),
-      riLabel: ris.isEmpty ? null : '리 고르기',
-      backLabel: parent == null ? null : '${parent.name} 전체 보기',
+      riLabel: riTab && ris.isNotEmpty ? '리 고르기' : null,
+      backLabel: parent == null || !_l.showBack ? null : '${parent.name} 전체 보기',
       onColor: () => widget.store.toggle(key),
       onClear: () => _clear(sel),
       onPhoto: () => _pickPhoto(sel),
@@ -1149,6 +1228,7 @@ class _ZoomButtons extends StatelessWidget {
 
 class _RegionCard extends StatelessWidget {
   const _RegionCard({
+    this.paintable = true,
     required this.title,
     required this.path,
     required this.status,
@@ -1175,6 +1255,8 @@ class _RegionCard extends StatelessWidget {
     required this.onClose,
   });
 
+  /// false면 색과 칠하기, 사진 버튼을 숨긴다(리 탭의 읍면).
+  final bool paintable;
   final String title;
   final String path;
   final String status;
@@ -1306,29 +1388,30 @@ class _RegionCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 // 이 지역만 다른 색으로: 누르면 그 색으로 칠한다.
-                Row(
-                  key: const Key('region-colors'),
-                  children: [
-                    for (var i = 0; i < AppColors.accents.length; i++)
-                      _ColorDot(
-                        color: AppColors.accents[i].color,
-                        name: AppColors.accents[i].name,
-                        selected: colorIndex == i,
-                        onTap: () => onPickColor(i),
-                      ),
-                  ],
-                ),
+                if (paintable)
+                  Row(
+                    key: const Key('region-colors'),
+                    children: [
+                      for (var i = 0; i < AppColors.accents.length; i++)
+                        _ColorDot(
+                          color: AppColors.accents[i].color,
+                          name: AppColors.accents[i].name,
+                          selected: colorIndex == i,
+                          onTap: () => onPickColor(i),
+                        ),
+                    ],
+                  ),
                 const SizedBox(height: 10),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
                       // 안 간 곳: 칠하기가 먼저. 다녀온 곳: 기록 삭제가 맨 왼쪽.
-                      if (visited) _Chip(label: '기록 삭제', onTap: onClear, danger: true),
-                      if (!visited) _Chip(label: '칠하기', onTap: onColor, filled: true),
-                      if (canPhoto) _Chip(label: hasPhoto ? '사진 바꾸기' : '사진 넣기', onTap: onPhoto),
-                      if (hasPhoto) _Chip(label: '사진만 빼기', onTap: onRemovePhoto),
-                      if (riLabel != null) _Chip(label: riLabel!, onTap: onRi),
+                      if (paintable && visited) _Chip(label: '기록 삭제', onTap: onClear, danger: true),
+                      if (paintable && !visited) _Chip(label: '칠하기', onTap: onColor, filled: true),
+                      if (paintable && canPhoto) _Chip(label: hasPhoto ? '사진 바꾸기' : '사진 넣기', onTap: onPhoto),
+                      if (paintable && hasPhoto) _Chip(label: '사진만 빼기', onTap: onRemovePhoto),
+                      if (riLabel != null) _Chip(label: riLabel!, onTap: onRi, filled: !paintable),
                       if (backLabel != null) _Chip(label: backLabel!, onTap: onBack),
                     ],
                   ),

@@ -47,6 +47,9 @@ class RiIndex {
   List<Ri> risOf(String emdCode) => _byEmd[emdCode] ?? const [];
 
   /// 리 이름.
+  /// 리 전체 수.
+  int get total => _emdOfRi.length;
+
   String? nameOf(String riCode) {
     final emd = _emdOfRi[riCode];
     if (emd == null) return null;

@@ -14,24 +14,47 @@ class WorldMapScreen extends StatelessWidget {
   static const regionsAsset = 'assets/maps/world_regions.json';
   static const detailDir = 'assets/maps/adm1';
 
+  /// 묶어 둔 지역(일본 간사이 등) 목록: 지역 탭에서는 그 안의 도도부현, 주를 칠한다.
+  static const groupedAsset = 'assets/maps/adm1/grouped.json';
+
+  /// 단계별 탭: 나라, 지역(주, 도, 도도부현), 세부 지역(시정촌, 카운티. 확대하면 보인다).
   static const layers = [
-    // 처음부터 나라 안 지역(주, 도, 지방)으로 나눠 보이고, 크게 확대하면 그 안(현, 카운티)까지 보인다.
+    MapLayer(label: '나라', asset: asset, unit: '나라', maxZoom: 60, groupLabelZoom: 99, showBack: false),
     MapLayer(
-      label: '나라',
+      label: '지역',
       asset: regionsAsset,
       groupAsset: asset,
       unit: '나라',
       detailAssetDir: detailDir,
       detailUnit: '지역',
       autoDetail: true,
+      detailAlways: true,
+      detailCodesAsset: groupedAsset,
       countGroups: true,
-      maxZoom: 160,
+      level: 1,
+      maxZoom: 200,
       groupLabelZoom: 4,
       adaptiveGroupLabels: true,
+      showBack: false,
+    ),
+    MapLayer(
+      label: '세부',
+      asset: regionsAsset,
+      groupAsset: asset,
+      unit: '나라',
+      detailAssetDir: detailDir,
+      detailUnit: '세부 지역',
+      autoDetail: true,
+      countGroups: true,
+      level: 2,
+      maxZoom: 1000,
+      groupLabelZoom: 4,
+      adaptiveGroupLabels: true,
+      showBack: false,
     ),
   ];
 
   @override
   Widget build(BuildContext context) =>
-      ColoringMapPage(title: '해외 여행', scope: RegionScope.world, layers: layers, store: store);
+      ColoringMapPage(title: '해외 여행', scope: RegionScope.world, layers: layers, initialLayer: 1, store: store);
 }

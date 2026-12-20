@@ -48,7 +48,7 @@ def _names():
     orig = json.load(open(ORIG, encoding='utf-8')) if os.path.exists(ORIG) else {}
     out = {}
     for f in sorted(glob.glob(os.path.join(ADM, '*.json'))) + [REGIONS]:
-        if f.endswith('index.json'):
+        if f.endswith(('index.json', 'grouped.json')):
             continue
         for r in json.load(open(f, encoding='utf-8'))['regions']:
             n = orig.get(r['code'], r['name'])
@@ -153,7 +153,7 @@ def apply():
     orig = json.load(open(ORIG, encoding='utf-8')) if os.path.exists(ORIG) else {}
     changed = 0
     for f in sorted(glob.glob(os.path.join(ADM, '*.json'))) + [REGIONS]:
-        if f.endswith('index.json'):
+        if f.endswith(('index.json', 'grouped.json')):
             continue
         d = json.load(open(f, encoding='utf-8'))
         touched = False
