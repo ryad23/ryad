@@ -247,6 +247,12 @@ class MapPainter extends CustomPainter {
       canvas.drawPath(r.path, fill);
       return;
     }
+    if (f.amount <= 0) {
+      // 안 간 곳(바탕 땅을 따로 깔지 않는 나라 탭): 빈 땅 색만
+      fill.color = colors.land;
+      canvas.drawPath(r.path, fill);
+      return;
+    }
     // 안쪽만 다녀온 곳: 옅은 바탕에 빗금. 직접 칠한 곳(꽉 찬 색)과 한눈에 구별된다.
     final c = f.color ?? colors.accent;
     fill.color = Color.lerp(colors.land, c, 0.16)!;

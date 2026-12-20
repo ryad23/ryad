@@ -492,6 +492,36 @@ void main() {
       expect(store.isVisited('world:${tochigi.code}'), isTrue);
     });
 
+    testWidgets('해외 나라 탭: 안쪽만 다녀온 나라만 빗금, 다른 나라는 비어 있다', (tester) async {
+      final store = await VisitStore.load();
+      await store.toggle('world:JPN-1-1-6');
+      await store.toggle('world:CHN-8');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ColoringMapPage(
+            title: '해외',
+            scope: RegionScope.world,
+            layers: WorldMapScreen.layers,
+            store: store,
+            photos: photos,
+            prefs: prefs,
+          ),
+        ),
+      );
+      await waitFor(tester, find.byKey(const Key('coloring-map')));
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      expect(painterFill(tester, 'RUS').amount, 0);
+      expect(painterFill(tester, 'USA').amount, 0);
+      expect(painterFill(tester, 'JPN').amount, inInclusiveRange(0.01, 0.99));
+      await tapRegion(tester, world, 'JPN');
+      expect(find.text('지역 1곳 방문'), findsOneWidget);
+      await store.toggle('world:JPN-1-1-6'); // 다음 테스트에 기록을 남기지 않는다
+      await store.toggle('world:CHN-8');
+    });
+
     testWidgets('사진을 넣으면 저장되고, 다시 누르면 선택만 풀린다', (tester) async {
       final src = File('${tmp.path}/pick.png')
         ..writeAsBytesSync(
