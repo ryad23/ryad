@@ -541,6 +541,17 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     }
   }
 
+  /// 탭을 바꿔도 보던 곳을 그대로 둔다. 새 탭이 그만큼 확대되지 않으면 화면 가운데를 기준으로 줄인다.
+  void _keepView() {
+    final size = _viewSize;
+    final m = _transform.value;
+    final z = m.getMaxScaleOnAxis();
+    if (size == null || z <= _l.maxZoom) return;
+    final center = Offset(size.width / 2, size.height / 2);
+    final local = (center - Offset(m.storage[12], m.storage[13])) / z;
+    _transform.value = _viewAt(local, _l.maxZoom);
+  }
+
   Matrix4 _viewAt(Offset local, double z, {double anchorY = 0.5}) {
     final size = _viewSize!;
     final t = Offset(size.width / 2, size.height * anchorY) - local * z;
@@ -877,7 +888,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                           _layer = i;
                           _selected = null;
                         });
-                        _transform.value = Matrix4.identity();
+                        _keepView();
                         _loadLayer();
                       },
                     ),

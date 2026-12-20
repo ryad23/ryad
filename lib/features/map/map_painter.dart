@@ -178,10 +178,12 @@ class MapPainter extends CustomPainter {
       if (_shown(r)) canvas.drawPath(r.path, edge);
     }
 
-    // 화면에서 몇 픽셀도 안 되는 섬나라, 작은 나라(바티칸, 투발루 등)는 점으로 보여 준다.
+    // 화면에서 몇 픽셀도 안 되는 섬나라, 작은 나라(바티칸, 투발루 등)는 칠했을 때만 점으로 보여 준다.
+    // (안 칠한 곳까지 동그라미를 그리면 바다가 점투성이가 된다. 확대하거나 찾기로 고를 수 있다.)
     for (final r in (g ?? map).regions) {
       if (_shown(r) && _isTiny(r, k)) {
         final f = _f(r.code);
+        if (f.photo == null && f.amount <= 0) continue;
         fill.color = f.photo != null
             ? colors.accent
             : (f.color != null && f.amount >= 1 ? f.color! : colors.fill(f.amount));

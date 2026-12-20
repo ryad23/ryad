@@ -400,9 +400,15 @@ void main() {
       await tester.tap(find.byTooltip('닫기').first);
       await tester.pump();
 
-      // 세부 탭: 크게 확대하면 시정촌까지 고른다
+      // 세부 탭: 탭을 바꿔도 보던 곳(확대)은 그대로, 크게 확대하면 시정촌까지 고른다
+      Matrix4 view() =>
+          tester.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!.value;
+      final before = view().clone();
+      expect(before.getMaxScaleOnAxis(), greaterThan(1.5));
       await tester.tap(find.text('세부'));
       await settle();
+      expect(view().getMaxScaleOnAxis(), closeTo(before.getMaxScaleOnAxis(), 0.01));
+      expect(view().storage[12], closeTo(before.storage[12], 1));
       final inTochigi = loadMap('assets/maps/adm1/${tochigi.code}.json');
       await tester.runAsync(() => rootBundle.loadString('assets/maps/adm1/${tochigi.code}.json'));
       final city = inTochigi.regions.firstWhere((r) => r.name == '우쓰노미야시');
