@@ -1822,41 +1822,82 @@ class _SummaryLines extends StatelessWidget {
   final TextStyle style;
   final Color strong;
 
+  /// 단계별 방문 수를 한 줄에: '시군구 6/256 2.3%   읍면동 7/3,559 0.2%   리 11/15,165 0.07%'.
+  /// 지도 자리를 덜 차지하게 한 줄로 두고, 좁으면 글자를 조금 줄인다.
   @override
   Widget build(BuildContext context) {
     final tab = style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
-    return Table(
-      defaultColumnWidth: const IntrinsicColumnWidth(),
-      columnWidths: const {3: FlexColumnWidth()},
-      children: [
-        for (final (unit, n, total) in lines)
-          TableRow(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: Text(unit, style: style),
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text.rich(
+        TextSpan(
+          style: tab,
+          children: [
+            for (final (i, (unit, n, total)) in lines.indexed) ...[
+              if (i > 0) const TextSpan(text: '    '),
+              TextSpan(text: '$unit '),
+              TextSpan(
+                text: commas(n),
+                style: TextStyle(color: strong, fontWeight: FontWeight.w700),
               ),
-              Text.rich(
-                TextSpan(
-                  style: tab,
-                  children: [
-                    if (total > 0) TextSpan(text: '${commas(total)}곳 중 '),
-                    TextSpan(
-                      text: '${commas(n)}곳',
-                      style: TextStyle(color: strong, fontWeight: FontWeight.w700),
-                    ),
-                  ],
-                ),
-                textAlign: TextAlign.right,
-              ),
-              Padding(
-                padding: const EdgeInsets.only(left: 12),
-                child: Text(total > 0 ? percent(n, total) : '', style: tab, textAlign: TextAlign.right),
-              ),
-              const SizedBox.shrink(),
+              if (total > 0) TextSpan(text: '/${commas(total)} ${percent(n, total)}'),
             ],
-          ),
-      ],
+          ],
+        ),
+        maxLines: 1,
+      ),
+    );
+  }
+}
+
+/// 둘 중 하나를 고르는 전환 버튼. 고른 쪽은 청록으로 채우고 글자를 흰색으로 한다.
+class _ModeSwitch extends StatelessWidget {
+  const _ModeSwitch({required this.labels, required this.keys, required this.selected, required this.onSelect});
+
+  final List<String> labels;
+  final List<Key> keys;
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 40,
+      decoration: BoxDecoration(
+        border: Border.all(color: AppColors.tint),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < labels.length; i++)
+            Semantics(
+              selected: i == selected,
+              button: true,
+              child: Material(
+                color: i == selected ? AppColors.tint : AppColors.card,
+                child: InkWell(
+                  key: keys[i],
+                  onTap: () => onSelect(i),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    alignment: Alignment.center,
+                    child: Text(
+                      labels[i],
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        color: i == selected ? AppColors.onTint : AppColors.tint,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -2700,35 +2741,21 @@ class _VisitSheetState extends State<_VisitSheet> {
                     padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
                     child: Row(
                       children: [
-                        // 다녀온 곳과 안 가 본 곳을 제목에서 바로 바꾼다.
+                        // 다녀온 곳과 안 가 본 곳: 둘로 나뉜 전환 버튼(고른 쪽이 채워진다).
                         Expanded(
-                          child: Row(
-                            children: [
-                              for (final (i, label) in [(0, '다녀온 곳'), (1, '안 가 본 곳')])
-                                InkWell(
-                                  key: Key(i == 0 ? 'mode-visited' : 'mode-unvisited'),
-                                  onTap: () => setState(() {
-                                    _unv = i == 1;
-                                    _ctl.clear();
-                                    _q = '';
-                                    _found = null;
-                                  }),
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(0, 8, 18, 8),
-                                    child: Text(
-                                      label,
-                                      style: TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: -0.5,
-                                        color: (i == 1) == _unv
-                                            ? AppColors.ink
-                                            : AppColors.muted.withValues(alpha: 0.7),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: _ModeSwitch(
+                              labels: const ['다녀온 곳', '안 가 본 곳'],
+                              keys: const [Key('mode-visited'), Key('mode-unvisited')],
+                              selected: _unv ? 1 : 0,
+                              onSelect: (i) => setState(() {
+                                _unv = i == 1;
+                                _ctl.clear();
+                                _q = '';
+                                _found = null;
+                              }),
+                            ),
                           ),
                         ),
                         if (data != null && data.isNotEmpty)
@@ -2776,7 +2803,7 @@ class _VisitSheetState extends State<_VisitSheet> {
                                   key: const Key('visit-summary'),
                                   _unv
                                       ? TextSpan(
-                                          text: '$name $label ',
+                                          text: _top == null ? '$label ' : '$name $label ',
                                           children: [
                                             TextSpan(
                                               text: '${commas(n)}곳',
@@ -2798,17 +2825,6 @@ class _VisitSheetState extends State<_VisitSheet> {
                                   style: TextStyle(fontSize: 14.5, color: AppColors.muted),
                                 ),
                               ),
-                              if (_unv)
-                                IconButton(
-                                  key: const Key('fav-only'),
-                                  tooltip: _favOnly ? '모두 보기' : '즐겨찾기만 보기',
-                                  isSelected: _favOnly,
-                                  onPressed: () => setState(() => _favOnly = !_favOnly),
-                                  icon: Icon(
-                                    _favOnly ? Icons.star : Icons.star_border,
-                                    color: _favOnly ? AppColors.tint : AppColors.muted,
-                                  ),
-                                ),
                               // 기록이 많아 목록이 길면 시도나 나라 묶음을 한꺼번에 접는다.
                               if (_top == null && groups.length > 1 && filter.isEmpty)
                                 TextButton(
@@ -2833,6 +2849,44 @@ class _VisitSheetState extends State<_VisitSheet> {
                       },
                     ),
                 ],
+                if (!searching && _unv)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _prefs.favorites.isNotEmpty
+                              ? const SizedBox.shrink()
+                              : Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      const TextSpan(text: '가고 싶은 곳은 줄 끝 '),
+                                      WidgetSpan(
+                                        alignment: PlaceholderAlignment.middle,
+                                        child: Icon(Icons.star_border, size: 16, color: AppColors.muted),
+                                      ),
+                                      const TextSpan(text: '을 누르면 즐겨찾기로 맨 위에 모여요.'),
+                                    ],
+                                  ),
+                                  style: TextStyle(fontSize: 13.5, color: AppColors.muted),
+                                ),
+                        ),
+                        OutlinedButton.icon(
+                          key: const Key('fav-only'),
+                          onPressed: () => setState(() => _favOnly = !_favOnly),
+                          icon: Icon(_favOnly ? Icons.star : Icons.star_border, size: 18),
+                          label: const Text('즐겨찾기만'),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            foregroundColor: _favOnly ? AppColors.onTint : AppColors.tint,
+                            backgroundColor: _favOnly ? AppColors.tint : null,
+                            side: BorderSide(color: AppColors.tint),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 const Divider(),
                 if (list == null)
                   const Padding(

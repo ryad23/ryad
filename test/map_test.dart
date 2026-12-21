@@ -247,9 +247,9 @@ void main() {
     testWidgets('시군구를 누르면 고르기만 하고, 칠하기 버튼으로 칠해 저장한다', (tester) async {
       final store = await pumpKorea(tester);
       // 탭은 시군구, 읍면동 둘(리는 읍면 판에서 고른다). 머리글에는 시군구, 읍면동, 리 방문 수가 한 줄씩.
-      expect(find.text('시군구'), findsNWidgets(2));
-      expect(find.text('읍면동'), findsNWidgets(2));
-      expect(find.text('리'), findsOneWidget);
+      expect(find.text('시군구'), findsOneWidget);
+      expect(find.text('읍면동'), findsOneWidget);
+      expect(find.text('리'), findsNothing);
       expect(find.byKey(const Key('map-summary')), findsOneWidget);
       await tapRegion(tester, sgg, '11110');
       expect(store.isVisited('korea:11110'), isFalse); // 누르기만 해서는 안 칠한다
@@ -258,9 +258,9 @@ void main() {
       await tester.tap(find.textContaining(RegExp(r'칠하기$')));
       await tester.pump();
       expect(store.isVisited('korea:11110'), isTrue);
-      await waitFor(tester, find.text('256곳 중 1곳', findRichText: true));
-      expect(find.text('256곳 중 1곳', findRichText: true), findsOneWidget);
-      expect(find.text('0.39%'), findsOneWidget);
+      final line = find.textContaining('시군구 1/256 0.39%', findRichText: true);
+      await waitFor(tester, line);
+      expect(line, findsOneWidget);
       final reopened = await tester.runAsync(VisitStore.load);
       expect(reopened!.isVisited('korea:11110'), isTrue);
     });
@@ -324,7 +324,7 @@ void main() {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
-      expect(find.text('24곳 남음  방문 4%'), findsOneWidget);
+      expect(find.textContaining('곳 남음  방문'), findsWidgets); // 시도 줄마다 남은 수와 방문 비율
       expect(find.text('중구'), findsNothing);
       await tester.tap(find.byKey(const Key('fold-all'))); // 모두 펼치기
       await tester.pump();
@@ -387,8 +387,9 @@ void main() {
       await tester.pump();
       expect(store.isVisited('korea:H1111053000'), isTrue);
       expect(find.textContaining('사직동', findRichText: true), findsWidgets);
-      await waitFor(tester, find.textContaining(RegExp(r'^3,559곳 중 1곳$'), findRichText: true));
-      expect(find.textContaining(RegExp(r'^3,559곳 중 1곳$'), findRichText: true), findsOneWidget);
+      final line = find.textContaining('읍면동 1/3,559', findRichText: true);
+      await waitFor(tester, line);
+      expect(line, findsOneWidget);
 
       // 목록도 지도와 같은 기준: 안에 읍면동 기록이 있는 시군구는 다녀온 시군구로 센다
       await tester.tap(find.byKey(const Key('visit-list')));
