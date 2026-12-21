@@ -2703,7 +2703,7 @@ class _VisitSheetState extends State<_VisitSheet> {
                     controller: _ctl,
                     autofocus: widget.autofocus,
                     decoration: InputDecoration(
-                      hintText: _unv ? '안 가 본 곳에서 이름으로 거르기' : '지역 검색',
+                      hintText: _unv ? '이름으로 찾기' : '지역 검색',
                       prefixIcon: const Icon(Icons.search),
                       suffixIcon: _q.isEmpty
                           ? null
@@ -2793,7 +2793,6 @@ class _VisitSheetState extends State<_VisitSheet> {
                         final groups = {...?list?.map((v) => v.top)};
                         bool shut(String g) => _unv ? !_open.contains(g) : _folded.contains(g);
                         final allFolded = groups.isNotEmpty && groups.every(shut);
-                        final seen = _unv ? total - (all?.where((v) => v.level == _level).length ?? 0) : n;
                         return Padding(
                           padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
                           child: Row(
@@ -2809,7 +2808,7 @@ class _VisitSheetState extends State<_VisitSheet> {
                                               text: '${commas(n)}곳',
                                               style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.ink),
                                             ),
-                                            TextSpan(text: total > 0 ? ' 남음, 방문 ${percent(seen, total)}' : ' 남음'),
+                                            const TextSpan(text: ' 남음'),
                                           ],
                                         )
                                       : TextSpan(
@@ -2825,6 +2824,20 @@ class _VisitSheetState extends State<_VisitSheet> {
                                   style: TextStyle(fontSize: 14.5, color: AppColors.muted),
                                 ),
                               ),
+                              if (_unv)
+                                OutlinedButton.icon(
+                                  key: const Key('fav-only'),
+                                  onPressed: () => setState(() => _favOnly = !_favOnly),
+                                  icon: Icon(_favOnly ? Icons.star : Icons.star_border, size: 18),
+                                  label: const Text('즐겨찾기만'),
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    foregroundColor: _favOnly ? AppColors.onTint : AppColors.tint,
+                                    backgroundColor: _favOnly ? AppColors.tint : null,
+                                    side: BorderSide(color: AppColors.tint),
+                                  ),
+                                ),
                               // 기록이 많아 목록이 길면 시도나 나라 묶음을 한꺼번에 접는다.
                               if (_top == null && groups.length > 1 && filter.isEmpty)
                                 TextButton(
@@ -2849,44 +2862,6 @@ class _VisitSheetState extends State<_VisitSheet> {
                       },
                     ),
                 ],
-                if (!searching && _unv)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _prefs.favorites.isNotEmpty
-                              ? const SizedBox.shrink()
-                              : Text.rich(
-                                  TextSpan(
-                                    children: [
-                                      const TextSpan(text: '가고 싶은 곳은 줄 끝 '),
-                                      WidgetSpan(
-                                        alignment: PlaceholderAlignment.middle,
-                                        child: Icon(Icons.star_border, size: 16, color: AppColors.muted),
-                                      ),
-                                      const TextSpan(text: '을 누르면 즐겨찾기로 맨 위에 모여요.'),
-                                    ],
-                                  ),
-                                  style: TextStyle(fontSize: 13.5, color: AppColors.muted),
-                                ),
-                        ),
-                        OutlinedButton.icon(
-                          key: const Key('fav-only'),
-                          onPressed: () => setState(() => _favOnly = !_favOnly),
-                          icon: Icon(_favOnly ? Icons.star : Icons.star_border, size: 18),
-                          label: const Text('즐겨찾기만'),
-                          style: OutlinedButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            foregroundColor: _favOnly ? AppColors.onTint : AppColors.tint,
-                            backgroundColor: _favOnly ? AppColors.tint : null,
-                            side: BorderSide(color: AppColors.tint),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 const Divider(),
                 if (list == null)
                   const Padding(
@@ -2925,7 +2900,7 @@ class _VisitSheetState extends State<_VisitSheet> {
                     child: Text(
                       _unv
                           ? (_favOnly
-                                ? '즐겨찾기한 곳이 없어요.\n줄 끝의 별을 누르면 이 목록 맨 위에 모여요.'
+                                ? '즐겨찾기한 곳이 없어요.'
                                 : filter.isNotEmpty
                                 ? '이름이 맞는 안 가 본 곳이 없어요.'
                                 : '이 단계는 모두 다녀왔어요.')
