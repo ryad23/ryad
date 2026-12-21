@@ -92,7 +92,11 @@ class MapPainter extends CustomPainter {
     this.adaptiveGroupLabels = false,
     this.wrapX = false,
     this.view,
+    this.landmarks = const [],
   }) : super(repaint: view ?? zoom);
+
+  /// 너무 작아 이름이 안 나오는 섬에 늘 적을 이름(지도 좌표, 이름).
+  final List<(Offset, String)> landmarks;
 
   /// true면 좌우로 끝없이 이어 그린다(세계지도). 보이는 범위에 걸치는 만큼 지도를 옆으로 되풀이한다.
   final bool wrapX;
@@ -148,6 +152,7 @@ class MapPainter extends CustomPainter {
     final vis = _visible;
     if (!wrapX || vis == null) {
       _paintOnce(canvas, k);
+      _paintLandmarks(canvas, k);
     } else {
       final w = map.size.width;
       for (var n = (vis.left / w).floor(); n * w < vis.right; n++) {
@@ -162,6 +167,21 @@ class MapPainter extends CustomPainter {
   }
 
   double _k = 1;
+
+  void _paintLandmarks(Canvas canvas, double k) {
+    for (final (p, name) in landmarks) {
+      if (_visible != null && !_visible!.inflate(40 / k).contains(p)) continue;
+      final (fg, halo) = _text(name, 11.5 * textScale, FontWeight.w600, 0);
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      canvas.scale(1 / k);
+      // 섬 바로 위에 쓴다(확대하면 섬이 커지므로 섬 크기만큼 더 띄운다).
+      final o = Offset(-fg.width / 2, -fg.height - 4 - 0.5 * k);
+      halo.paint(canvas, o);
+      fg.paint(canvas, o);
+      canvas.restore();
+    }
+  }
 
   void _paintOnce(Canvas canvas, double k) {
     _k = k;

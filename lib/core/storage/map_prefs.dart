@@ -15,7 +15,8 @@ class MapPrefs extends ChangeNotifier {
     this._guideSeen = true,
     this._showPhotos = true,
     this._themeMode = 0,
-  ]);
+    Set<String>? favorites,
+  ]) : _favorites = favorites ?? {};
 
   static const _detailKey = 'detailed_regions_v1';
   static const _accentKey = 'accent_v1';
@@ -23,6 +24,7 @@ class MapPrefs extends ChangeNotifier {
   static const _guideKey = 'guide_seen_v1';
   static const _photosKey = 'show_photos_v1';
   static const _themeKey = 'theme_mode_v1';
+  static const _favoritesKey = 'favorites_v1';
 
   final SharedPreferences? _prefs;
   final Set<String> _detailed;
@@ -31,6 +33,7 @@ class MapPrefs extends ChangeNotifier {
   bool _guideSeen;
   bool _showPhotos;
   int _themeMode;
+  final Set<String> _favorites;
 
   static MapPrefs? _current;
 
@@ -49,11 +52,22 @@ class MapPrefs extends ChangeNotifier {
       p.getBool(_guideKey) ?? false,
       p.getBool(_photosKey) ?? true,
       (p.getInt(_themeKey) ?? 0).clamp(0, 2),
+      (p.getStringList(_favoritesKey) ?? const []).toSet(),
     );
   }
 
   @visibleForTesting
   static void resetForTest() => _current = null;
+
+  /// 즐겨찾기한 지역(저장 키, korea:11110 같은 꼴). 안 가 본 곳 목록 맨 위에 모은다.
+  bool isFavorite(String key) => _favorites.contains(key);
+  Set<String> get favorites => Set.unmodifiable(_favorites);
+
+  Future<void> toggleFavorite(String key) async {
+    if (!_favorites.remove(key)) _favorites.add(key);
+    notifyListeners();
+    await _prefs?.setStringList(_favoritesKey, _favorites.toList()..sort());
+  }
 
   /// [code](시군구 5자리)를 읍면동까지 나눠 칠하는지.
   bool isDetailed(String code) => _detailed.contains(code);

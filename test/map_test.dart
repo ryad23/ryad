@@ -246,10 +246,11 @@ void main() {
 
     testWidgets('시군구를 누르면 고르기만 하고, 칠하기 버튼으로 칠해 저장한다', (tester) async {
       final store = await pumpKorea(tester);
-      expect(find.text('시군구'), findsOneWidget); // 탭: 시군구, 읍면동 (리는 읍면 판에서 고른다)
-      expect(find.text('읍면동'), findsOneWidget);
-      expect(find.text('리'), findsNothing);
-      expect(find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true), findsOneWidget);
+      // 탭은 시군구, 읍면동 둘(리는 읍면 판에서 고른다). 머리글에는 시군구, 읍면동, 리 방문 수가 한 줄씩.
+      expect(find.text('시군구'), findsNWidgets(2));
+      expect(find.text('읍면동'), findsNWidgets(2));
+      expect(find.text('리'), findsOneWidget);
+      expect(find.byKey(const Key('map-summary')), findsOneWidget);
       await tapRegion(tester, sgg, '11110');
       expect(store.isVisited('korea:11110'), isFalse); // 누르기만 해서는 안 칠한다
       expect(find.textContaining(RegExp(r'^리 \d')), findsNothing); // 시군구 탭에는 리 버튼이 없다
@@ -257,7 +258,9 @@ void main() {
       await tester.tap(find.textContaining(RegExp(r'칠하기$')));
       await tester.pump();
       expect(store.isVisited('korea:11110'), isTrue);
-      expect(find.text('시군구 256곳 중 1곳 방문', findRichText: true), findsOneWidget);
+      await waitFor(tester, find.text('256곳 중 1곳', findRichText: true));
+      expect(find.text('256곳 중 1곳', findRichText: true), findsOneWidget);
+      expect(find.text('0.39%'), findsOneWidget);
       final reopened = await tester.runAsync(VisitStore.load);
       expect(reopened!.isVisited('korea:11110'), isTrue);
     });
@@ -309,10 +312,33 @@ void main() {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
-      expect(find.text('국내에서 다녀온 곳'), findsOneWidget);
+      expect(find.text('다녀온 곳'), findsWidgets);
       expect(find.text('시군구 1'), findsOneWidget); // 단계마다 탭, 시도로 묶는다
       expect(find.text('읍면동 0'), findsOneWidget);
+      expect(find.text('리 0'), findsOneWidget);
       expect(find.text('서울특별시'), findsOneWidget);
+      expect(find.text('25곳 중 1곳  4%'), findsOneWidget); // 묶음 줄에 방문 수와 비율
+      // 안 가 본 곳: 처음엔 시도별로 접혀 있고, 별을 누르면 맨 위로 모인다
+      await tester.tap(find.byKey(const Key('mode-unvisited')));
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text('24곳 남음  방문 4%'), findsOneWidget);
+      expect(find.text('중구'), findsNothing);
+      await tester.tap(find.byKey(const Key('fold-all'))); // 모두 펼치기
+      await tester.pump();
+      await tester.tap(find.byTooltip('즐겨찾기').first);
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text('즐겨찾기 1곳'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('mode-visited')));
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
       // 시도 하나를 고르면 몇 곳 중 몇 곳인지 보인다
       await tester.tap(find.byKey(const Key('visit-top')));
       await tester.pumpAndSettle();
@@ -321,7 +347,7 @@ void main() {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
-      expect(find.text('서울특별시 시군구 25곳 중 1곳 방문', findRichText: true), findsOneWidget);
+      expect(find.text('서울특별시 시군구 25곳 중 1곳 방문 4%', findRichText: true), findsOneWidget);
       await tester.tap(find.text('종로구', findRichText: true).last);
       for (var i = 0; i < 30; i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
@@ -352,8 +378,8 @@ void main() {
 
     testWidgets('읍면동 탭에서는 읍면동 단위로 칠한다', (tester) async {
       final store = await pumpKorea(tester);
-      await tester.tap(find.text('읍면동'));
-      await waitFor(tester, find.text('지도에서 읍면동을 골라 칠해 보세요', findRichText: true));
+      await tester.tap(find.text('읍면동').last);
+      await waitFor(tester, find.byKey(const Key('map-summary')));
       await zoomAt(tester, sgg, '11110', 30);
       final emd = loadMap('assets/maps/emd/11110.json');
       await tapRegion(tester, emd, 'H1111053000'); // 사직동
@@ -361,7 +387,8 @@ void main() {
       await tester.pump();
       expect(store.isVisited('korea:H1111053000'), isTrue);
       expect(find.textContaining('사직동', findRichText: true), findsWidgets);
-      expect(find.textContaining(RegExp(r'^읍면동 [0-9,]+곳 중 1곳 방문'), findRichText: true), findsOneWidget);
+      await waitFor(tester, find.textContaining(RegExp(r'^3,559곳 중 1곳$'), findRichText: true));
+      expect(find.textContaining(RegExp(r'^3,559곳 중 1곳$'), findRichText: true), findsOneWidget);
 
       // 목록도 지도와 같은 기준: 안에 읍면동 기록이 있는 시군구는 다녀온 시군구로 센다
       await tester.tap(find.byKey(const Key('visit-list')));
@@ -378,7 +405,7 @@ void main() {
 
     testWidgets('읍면을 누르면 리를 고르고, 리를 다 고르면 그 읍면은 꽉 찬 색이 된다', (tester) async {
       final store = await pumpKorea(tester);
-      await tester.tap(find.text('읍면동'));
+      await tester.tap(find.text('읍면동').last);
       await waitFor(tester, find.textContaining('읍면동', findRichText: true));
       await zoomAt(tester, sgg, '41820', 8); // 가평군
       final emd = loadMap('assets/maps/emd/41820.json');
@@ -443,7 +470,7 @@ void main() {
       expect(store.isVisited('world:JPN'), isFalse);
 
       // 지역 탭: 묶어 둔 지방(간토) 안의 도도부현을 바로 고른다
-      await tester.tap(find.text('지역'));
+      await tester.tap(find.text('지역').last);
       await settle();
       final wr = loadMap(WorldMapScreen.regionsAsset);
       final kanto = wr.regions.firstWhere((r) => r.group == 'JPN' && r.name == '간토');
@@ -470,7 +497,7 @@ void main() {
           tester.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!.value;
       final before = view().clone();
       expect(before.getMaxScaleOnAxis(), greaterThan(1.5));
-      await tester.tap(find.text('세부'));
+      await tester.tap(find.text('세부').last);
       await settle();
       expect(view().getMaxScaleOnAxis(), closeTo(before.getMaxScaleOnAxis(), 0.01));
       expect(view().storage[12], closeTo(before.storage[12], 1));

@@ -32,12 +32,12 @@ void main() {
     final store = await VisitStore.load();
     await tester.pumpWidget(TravelColorMapApp(store: store));
     // 지도 자산 로딩을 기다린다 (탭 동작은 map_test.dart에서 확인).
-    for (var i = 0; i < 50 && find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true).evaluate().isEmpty; i++) {
+    for (var i = 0; i < 50 && find.byKey(const Key('map-summary')).evaluate().isEmpty; i++) {
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
     }
     expect(find.text('국내 지도'), findsOneWidget);
-    expect(find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true), findsOneWidget);
+    expect(find.byKey(const Key('map-summary')), findsOneWidget);
   });
 
   testWidgets('뒤로가기는 두 번 눌러야 꺼지고, 설정에서 한 번으로 바꾼다', (tester) async {
@@ -53,7 +53,7 @@ void main() {
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
     final store = await VisitStore.load();
     await tester.pumpWidget(TravelColorMapApp(store: store));
-    for (var i = 0; i < 50 && find.text('지도에서 시군구를 골라 칠해 보세요', findRichText: true).evaluate().isEmpty; i++) {
+    for (var i = 0; i < 50 && find.byKey(const Key('map-summary')).evaluate().isEmpty; i++) {
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
     }

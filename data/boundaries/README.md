@@ -157,3 +157,5 @@ npx mapshaper HangJeongDong_ver20261001.geojson -dissolve sgg copy-fields=sggnm,
   빈 곳은 가장 가까운 안쪽 지역에 나눠 붙이기). 코드와 이름은 그대로라 기록과 찾기 색인은 그대로 쓴다. 10분쯤 걸린다.
 - `python3 tool/simplify_world.py` (v0.26): 맞추기 뒤 바깥의 고운 해안선이 안쪽마다 복사되어 늘어난 점을 줄인다
   (같은 파일의 지역은 맞닿은 선을 함께 줄여 틈이 생기지 않음, 오차 0.002). 그다음 reconcile_world.py를 한 번 더 돌린다.
+- `python3 tool/add_dokdo.py` (v0.27): admdongkor 경계에 빠진 독도(동도, 서도)를 울릉읍, 울릉군, 경상북도에 고리로 더한다.
+  국내 자산을 다시 만든 뒤 꼭 돌린다(지도 틀 오른쪽 바깥에 그려지고 앱이 지역 범위까지 밀 수 있게 한다).
