@@ -67,23 +67,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     final old = AppColors.accents[prefs.accentIndex].name;
     final next = AppColors.accents[i].name;
+    final n = commas(keys.length);
     final all = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text('기본 방문 색을 ${withRo(next)} 바꿀까요?'),
-        content: Text('지금 $old색으로 칠한 기록 ${commas(keys.length)}건을 어떻게 할까요?', style: const TextStyle(height: 1.5)),
+        title: const Text('기본 방문 색을 바꿀까요?'),
+        content: Text('$old에서 ${withRo(next)}. 어디에 적용할까요?', style: const TextStyle(height: 1.5)),
+        actionsOverflowDirection: VerticalDirection.down,
+        actionsOverflowButtonSpacing: 4,
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('취소')),
           TextButton(
             key: const Key('accent-new-only'),
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('새 기록에만'),
+            child: const Text('새 기록에만 적용'),
           ),
           TextButton(
             key: const Key('accent-all'),
             onPressed: () => Navigator.pop(c, true),
-            child: Text('${commas(keys.length)}건도 바꾸기'),
+            child: Text('기존 $old색 기록 $n건도 변경'),
           ),
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('취소')),
         ],
       ),
     );
@@ -141,18 +144,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                  child: Builder(
-                    builder: (context) {
-                      // 색을 따로 고른 곳과 사진이 보이는 곳은 바뀌지 않는다.
-                      final n = store.visitedKeys
-                          .where((k) => store.colorOf(k) == null && !(_photos?.hasPhoto(k) ?? false))
-                          .length;
-                      return Text(
-                        n > 0 ? '새로 칠하는 곳에 쓰는 색이에요. 바꿀 때 기존 기록 ${commas(n)}건도 바꿀지 고를 수 있어요.' : '새로 칠하는 곳에 쓰는 색이에요.',
-                        style: TextStyle(fontSize: 13, color: AppColors.muted),
-                      );
-                    },
-                  ),
+                  child: Text('새로 칠할 때 쓸 색이에요.', style: TextStyle(fontSize: 13, color: AppColors.muted)),
                 ),
                 const _Section('화면'),
                 for (final (i, label) in const [(0, '휴대폰 설정 따르기'), (1, '밝게'), (2, '어둡게')])
@@ -174,18 +166,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 _Row(
                   key: const Key('records'),
-                  title: '기록 관리',
+                  title: '기록 삭제',
                   subtitle:
                       '국내 ${commas(store.countWithPrefix('korea:'))}건, 해외 ${commas(store.countWithPrefix('world:'))}건',
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (c) => Scaffold(
-                        appBar: AppBar(title: const Text('기록 관리')),
+                        appBar: AppBar(title: const Text('기록 삭제')),
                         body: ListenableBuilder(
                           listenable: Listenable.merge([store, ?_photos]),
                           builder: (context, _) => ListView(
                             children: [
-                              const _Section('기록 삭제'),
+                              const _Section('삭제할 기록'),
                               _clearRow('korea:', '국내', '해외'),
                               _clearRow('world:', '해외', '국내'),
                               Padding(

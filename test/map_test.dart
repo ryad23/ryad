@@ -257,7 +257,7 @@ void main() {
       await tester.tap(find.textContaining(RegExp(r'칠하기$')));
       await tester.pump();
       expect(store.isVisited('korea:11110'), isTrue);
-      expect(find.text('전국 시군구 256곳 중 1곳 방문', findRichText: true), findsOneWidget);
+      expect(find.text('시군구 256곳 중 1곳 방문', findRichText: true), findsOneWidget);
       final reopened = await tester.runAsync(VisitStore.load);
       expect(reopened!.isVisited('korea:11110'), isTrue);
     });
@@ -361,7 +361,7 @@ void main() {
       await tester.pump();
       expect(store.isVisited('korea:H1111053000'), isTrue);
       expect(find.textContaining('사직동', findRichText: true), findsWidgets);
-      expect(find.textContaining(RegExp(r'^전국 읍면동 [0-9,]+곳 중 1곳 방문'), findRichText: true), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^읍면동 [0-9,]+곳 중 1곳 방문'), findRichText: true), findsOneWidget);
 
       // 목록도 지도와 같은 기준: 안에 읍면동 기록이 있는 시군구는 다녀온 시군구로 센다
       await tester.tap(find.byKey(const Key('visit-list')));
@@ -373,7 +373,7 @@ void main() {
       expect(find.text('읍면동 1'), findsOneWidget);
       await tester.tap(find.text('시군구 1'));
       await tester.pump();
-      expect(find.textContaining('사직동 기록', findRichText: true), findsOneWidget);
+      expect(find.text('읍면동 1곳'), findsOneWidget);
     });
 
     testWidgets('읍면을 누르면 리를 고르고, 리를 다 고르면 그 읍면은 꽉 찬 색이 된다', (tester) async {
@@ -556,9 +556,9 @@ void main() {
       expect(store.isVisited('korea:11110'), isTrue);
       await tapRegion(tester, sgg, '11110');
 
-      await tester.tap(find.text('지도에서 사진 빼기'));
+      await tester.tap(find.text('사진 삭제'));
       await tester.pumpAndSettle();
-      expect(find.text('종로구 사진을 지도에서 뺄까요?'), findsOneWidget);
+      expect(find.text('종로구 사진을 삭제할까요?'), findsOneWidget);
       await tester.tap(find.byKey(const Key('confirm-action')));
       await tester.pumpAndSettle();
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));

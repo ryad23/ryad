@@ -689,7 +689,15 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   Future<void> _clear(RegionShape r) async {
     final key = _key(r.code);
     final photo = _photos?.hasPhoto(key) ?? false;
-    final kept = _keptInside(r.code);
+    var kept = _keptInside(r.code);
+    // 지금 안 그린 단계(읍면동 등)는 이름 대신 코드가 나오므로 찾기 색인에서 이름을 찾아 쓴다.
+    if (kept.any((n) => RegExp(r'^[HL]?[0-9]').hasMatch(n) || n.contains('-'))) {
+      final asset = 'assets/maps/search_${widget.scope.name}.json';
+      final rows = _index[asset] ??= (jsonDecode(await rootBundle.loadString(asset)) as List).cast<List<dynamic>>();
+      final names = {for (final row in rows) row[0] as String: row[1] as String};
+      kept = [for (final n in kept) names[n] ?? n]..sort();
+    }
+    if (!mounted) return;
     final anc = _paintedAncestor(r.code);
     final ok = await _confirm(
       title: '${withObj('${r.name} 기록')} 삭제할까요?',
@@ -697,9 +705,14 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
         photo ? '${r.name}의 색과 앱에 저장한 사진 1장이 삭제돼요. 휴대전화 원본은 남아요.' : '${r.name}에 칠한 색이 지워져요.',
         if (kept.isNotEmpty)
           '${kept.length == 1 ? kept.first : '${kept.first} 외 ${commas(kept.length - 1)}곳'} 기록은 남아요.',
-        if (anc != null) '삭제한 뒤에는 ${_nameOf(anc)} 색으로 보여요.',
+        if (anc != null)
+          '삭제한 뒤에는 ${_nameOf(anc)} 색으로 보여요.'
+        else if (kept.isNotEmpty)
+          '삭제한 뒤에는 빗금으로 보여요.'
+        else
+          '삭제한 뒤에는 칠하지 않은 곳으로 보여요.',
       ],
-      action: '${r.name.length <= 8 ? '${r.name} ' : ''}기록 삭제',
+      action: '${r.name.length <= 8 ? '${r.name} ' : ''}기록 ${photo ? '1건과 사진 1장' : '1건'} 삭제',
     );
     if (!ok || !mounted) return;
     if (photo) await _photos!.removePhoto(key);
@@ -710,9 +723,9 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final key = _key(r.code);
     final ci = widget.store.colorOf(key) ?? _prefs.accentIndex;
     final ok = await _confirm(
-      title: '${r.name} 사진을 지도에서 뺄까요?',
-      lines: ['${r.name} 방문 기록은 남고 ${AppColors.accents[ci].name}색으로 보여요.', '휴대전화 원본 사진은 그대로예요.'],
-      action: '사진 빼기',
+      title: '${r.name} 사진을 삭제할까요?',
+      lines: ['앱에 저장한 사진만 삭제돼요. 휴대전화 원본 사진은 그대로예요.', '${r.name} 방문 기록은 남고 ${AppColors.accents[ci].name}색으로 보여요.'],
+      action: '사진 삭제',
     );
     if (ok && mounted) await _photos?.removePhoto(key);
   }
@@ -1070,7 +1083,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       final alias = r.length > 3 ? r[3] as String : '';
       final full = '$parent $name';
       int? rank;
-      if (name == q) {
+      if (name == q || _core(name) == q) {
         rank = 0;
       } else if (alias.isNotEmpty && alias.toLowerCase().split(' ').contains(ql)) {
         rank = 1; // 예전 이름이나 다른 표기와 같다(오스트레일리아 → 호주)
@@ -1081,10 +1094,20 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       } else if (full.contains(q)) {
         rank = 3;
       }
-      if (rank != null) hits.add((rank * 100 + name.length, _Visit(r[0] as String, name, parent)));
+      // 같은 순위면 위 단계(시도, 나라)가 먼저, 그다음 이름이 짧은 것.
+      final depth = parent.isEmpty ? 0 : ' '.allMatches(parent).length + 1;
+      if (rank != null) hits.add((rank * 1000 + depth * 100 + name.length, _Visit(r[0] as String, name, parent)));
     }
     hits.sort((a, b) => a.$1.compareTo(b.$1));
-    return [for (final h in hits.take(80)) h.$2];
+    return [for (final h in hits.take(_searchCap)) h.$2];
+  }
+
+  static const _searchCap = 80;
+
+  /// 행정 단위를 뗀 이름(부산광역시 → 부산, 강남구 → 강남). '부산'만 쳐도 광역시가 먼저 나오게.
+  static String _core(String name) {
+    final m = RegExp(r'^(.{2,}?)(특별자치시|특별자치도|특별시|광역시|자치구|자치주|도|시|군|구|읍|면|동|현|부|주)$').firstMatch(name);
+    return m?.group(1) ?? name;
   }
 
   /// 시도나 나라마다 단계별 전체 수(방문 기록 창에서 "몇 곳 중 몇 곳"을 보여 줄 때 쓴다).
@@ -1253,9 +1276,27 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
           ..topName = v.topName
           ..chain = v.chain.take(i).toList());
         d.via.add(v.name);
+        d.viaCodes.add(v.code);
       }
     }
     out.addAll(derived.values);
+    // 줄 오른쪽에 한 가지만: 안쪽 기록 수(리 1/12, 읍면동 2곳, 세부 지역 3곳) 또는 사진 수.
+    for (final v in out) {
+      if (v.via.isNotEmpty) {
+        final k = v.via.length;
+        if (widget.scope == RegionScope.korea && v.code.startsWith('H')) {
+          final n = _ri?.risOf(v.code).length ?? 0;
+          v.status = n > 0 && k >= n ? '리 ${commas(n)}곳 모두' : (n > 0 ? '리 $k/$n' : '리 $k곳');
+        } else if (widget.scope == RegionScope.korea) {
+          v.status = '읍면동 ${commas(k)}곳';
+        } else {
+          final deeper = v.viaCodes.any((c) => _levelOf(c) >= 2);
+          v.status = '${deeper ? '세부 지역' : '지역'} ${commas(k)}곳';
+        }
+      } else if (_photos?.hasPhoto(_key(v.code)) ?? false) {
+        v.status = '사진 1장';
+      }
+    }
     out.sort((a, b) {
       final g = (a.parent.isEmpty ? a.name : a.parent).compareTo(b.parent.isEmpty ? b.name : b.parent);
       return g != 0 ? g : a.name.compareTo(b.name);
@@ -1327,7 +1368,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                     : _l.countGroups && groups != null
                     ? groups.regions.length
                     : map.regions.length;
-                final area = widget.scope == RegionScope.korea ? '전국 ' : '';
+                const area = '';
                 _summaryLine = total > 0
                     ? '$area${_l.unit} ${commas(total)}곳 중 ${commas(count)}곳 방문'
                     : '$area방문 ${_l.unit} ${commas(count)}곳';
@@ -1339,7 +1380,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                       visited: count,
                       total: total,
                       unit: _l.unit,
-                      area: widget.scope == RegionScope.korea ? '전국 ' : '',
+                      area: '',
                       layers: widget.layers.map((l) => l.label).toList(),
                       layer: _layer,
                       onList: () => _openVisits(),
@@ -1992,13 +2033,21 @@ class _RegionCard extends StatelessWidget {
                       _Chip(key: const Key('paint-button'), label: paintLabel, onTap: onColor, filled: true),
                     if (canPhoto)
                       _Chip(key: const Key('photo-button'), label: hasPhoto ? '사진 바꾸기' : '사진 추가', onTap: onPhoto),
-                    if (hasPhoto) _Chip(label: '지도에서 사진 빼기', onTap: onRemovePhoto),
+                    if (hasPhoto) _Chip(label: '사진 삭제', onTap: onRemovePhoto),
                     if (subLabel != null) _Chip(key: const Key('sub-regions'), label: subLabel!, onTap: onSub),
                     if (riLabel != null) _Chip(label: riLabel!, onTap: onRi),
                     if (backLabel != null) _Chip(label: backLabel!, onTap: onBack),
-                    if (visited) _Chip(label: '기록 삭제', onTap: onClear, danger: true),
                   ],
                 ),
+                // 삭제는 다른 버튼과 섞이지 않게 맨 끝 줄 오른쪽에 따로 둔다(누르면 확인창).
+                if (visited)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: _Chip(label: '기록 삭제', onTap: onClear, danger: true),
+                    ),
+                  ),
                 if (detailed != null) ...[
                   const SizedBox(height: 6),
                   MergeSemantics(
@@ -2302,9 +2351,10 @@ class _Visit {
 
   /// 직접 칠하지 않았지만 안쪽에 기록이 있어 다녀온 곳으로 센 경우, 그 안쪽 기록 이름들.
   final via = <String>[];
+  final viaCodes = <String>[];
 
-  /// 줄에 옅게 붙일 안쪽 기록 안내(월항면 기록, 월항면 외 2곳 기록)
-  String get viaText => via.isEmpty ? '' : '${via.first}${via.length > 1 ? ' 외 ${via.length - 1}곳' : ''} 기록';
+  /// 줄 오른쪽에 붙일 한 가지 정보(리 1/12, 세부 지역 3곳, 사진 1장)
+  String status = '';
 
   /// 묶음 이름을 뺀 상위 지역(같은 줄에 옅게)
   String get rest => parent.startsWith(topName) ? parent.substring(topName.length).trim() : parent;
@@ -2359,7 +2409,14 @@ class _VisitSheetState extends State<_VisitSheet> {
       _q = _ctl.text;
       _found = widget.search(_q);
     }
+    // 한글 조합 중(받침을 치는 중)에는 '없어요' 안내를 미뤘다가, 조합이 끝나면 다시 그린다.
+    _ctl.addListener(() {
+      final c = _ctl.value.composing.isValid && !_ctl.value.composing.isCollapsed;
+      if (c != _composing && mounted) setState(() => _composing = c);
+    });
   }
+
+  bool _composing = false;
 
   @override
   void dispose() {
@@ -2460,10 +2517,10 @@ class _VisitSheetState extends State<_VisitSheet> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                     child: Text(
-                      _q.trim().isEmpty
+                      _q.trim().isEmpty || list == null || list.isEmpty
                           ? '지역 검색'
-                          : list == null
-                          ? '검색 중'
+                          : list.length >= _ColoringMapPageState._searchCap
+                          ? '검색 결과 상위 ${commas(list.length)}곳'
                           : '검색 결과 ${commas(list.length)}곳',
                       style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5),
                     ),
@@ -2541,14 +2598,14 @@ class _VisitSheetState extends State<_VisitSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          _q.trim().isEmpty
+                          _q.trim().isEmpty || _composing
                               ? '나라, 도시, 동네 이름으로 찾아보세요.\n옛 이름이나 영문, 한자로도 찾을 수 있어요.'
                               : widget.scope == '국내'
                               ? '일치하는 국내 지역이 없어요.\n해외 나라나 도시는 해외 탭에서 찾아보세요.'
                               : '일치하는 지역이 없어요.\n띄어쓰기 없이 지역 이름 일부만 넣어 보세요.',
                           style: TextStyle(fontSize: 14.5, color: AppColors.muted, height: 1.5),
                         ),
-                        if (_q.trim().isNotEmpty)
+                        if (_q.trim().isNotEmpty && !_composing)
                           TextButton(
                             onPressed: () {
                               _ctl.clear();
@@ -2579,30 +2636,41 @@ class _VisitSheetState extends State<_VisitSheet> {
     );
   }
 
-  Widget _row(_Visit v, String sub) => InkWell(
+  /// 지명은 첫 줄, 상위 주소는 그 아래, 오른쪽에는 한 가지 정보만.
+  Widget _row(_Visit v, String sub, {String status = ''}) => InkWell(
     onTap: () => Navigator.pop(context, v.code),
     child: Container(
-      constraints: const BoxConstraints(minHeight: 48),
-      padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.fromLTRB(20, 10, 16, 10),
       alignment: Alignment.centerLeft,
-      // 이름 한 줄, 그 아래 상위 지역 한 줄(긴 경로도 이름이 밀리지 않게).
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
+      child: Row(
         children: [
-          Text(
-            v.name,
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.ink),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  v.name,
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.ink, height: 1.3),
+                ),
+                if (sub.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      sub,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, color: AppColors.muted, height: 1.35),
+                    ),
+                  ),
+              ],
+            ),
           ),
-          if (sub.isNotEmpty)
+          if (status.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                sub,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13.5, color: AppColors.muted),
-              ),
+              padding: const EdgeInsets.only(left: 12),
+              child: Text(status, style: TextStyle(fontSize: 14, color: AppColors.muted)),
             ),
         ],
       ),
@@ -2625,7 +2693,8 @@ class _VisitSheetState extends State<_VisitSheet> {
       counts[v.top] = (counts[v.top] ?? 0) + 1;
     }
     for (final v in list) {
-      if (_top == null && v.top != cur) {
+      // 나라 탭처럼 묶음과 줄이 같은 곳이면 묶음 제목을 따로 두지 않는다(일본 아래 다시 일본).
+      if (_top == null && v.top != cur && v.code != v.top) {
         cur = v.top;
         items.add(
           Container(
@@ -2647,8 +2716,10 @@ class _VisitSheetState extends State<_VisitSheet> {
       } else if (items.isNotEmpty) {
         items.add(const Divider(indent: 20));
       }
-      final rest = v.level == 0 && _top == null ? '' : v.rest;
-      items.add(_row(v, [rest, v.viaText].where((t) => t.isNotEmpty).join('  ')));
+      if (v.code == v.top) cur = null;
+      // 상위 주소는 묶음 이름을 뺀 나머지(성주군). 묶음이 없거나 하나만 골랐으면 전체 경로.
+      final rest = v.code == v.top ? '' : (_top == null ? v.rest : v.parent);
+      items.add(_row(v, rest, status: v.status));
     }
     return ListView(shrinkWrap: true, children: items);
   }

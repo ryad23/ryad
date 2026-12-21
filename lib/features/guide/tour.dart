@@ -112,7 +112,7 @@ class Tour extends ChangeNotifier {
       home: 1,
       target: const Key('selection-panel'),
       title: '빗금은 일부만 다녀온 곳',
-      body: '오사카시만 칠하면 오사카부는 빗금이에요.\n다녀온 곳 이름은 아래에 나와요.',
+      body: '오사카시처럼 안쪽 일부만 칠하면 오사카부는 빗금이에요.\n다녀온 곳 이름은 아래에 나와요.',
       before: (t) async {
         t._demo(fill: {'world:JPN-1-5-28'}, partial: {'world:JPN-1-5'});
         await t.pages[RegionScope.world]?.tourShow(code: 'JPN-1-5');
@@ -481,7 +481,7 @@ class _Bubble extends StatelessWidget {
                           const SizedBox(width: 12),
                           Flexible(
                             child: Text(
-                              '연습 화면, 저장되지 않아요',
+                              '연습용 지도, 저장되지 않아요',
                               key: const Key('tour-practice'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -526,7 +526,7 @@ class _Bubble extends StatelessWidget {
                         FilledButton(
                           key: const Key('tour-next'),
                           onPressed: onNext,
-                          child: Text(last ? '마치기' : '확인', style: const TextStyle(fontFamily: 'Pretendard')),
+                          child: Text(last ? '마치기' : '다음', style: const TextStyle(fontFamily: 'Pretendard')),
                         ),
                       ],
                     ),
