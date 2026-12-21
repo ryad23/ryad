@@ -275,25 +275,23 @@ class MapPainter extends CustomPainter {
       canvas.drawPath(r.path, fill);
       return;
     }
-    // 안쪽만 다녀온 곳: 옅은 바탕에 빗금. 직접 칠한 곳(꽉 찬 색)과 한눈에 구별된다.
+    // 안쪽만 다녀온 곳: 옅은 색에 안쪽 테두리. 무늬가 없어 확대, 축소할 때 흔들리지 않고,
+    // 직접 칠한 곳(꽉 찬 색)과도 한눈에 구별된다.
     final c = f.color ?? colors.accent;
-    fill.color = Color.lerp(colors.land, c, 0.16)!;
+    fill.color = Color.lerp(colors.land, c, 0.3)!;
     canvas.drawPath(r.path, fill);
-    final area = _visible == null ? r.bounds : r.bounds.intersect(_visible!);
-    if (area.isEmpty) return;
-    final gap = 7 / _k;
-    if ((area.width + area.height) / gap > 4000) return;
-    final line = Paint()
-      ..color = c.withValues(alpha: 0.7)
-      ..strokeWidth = 1.3 / _k
+    if (_isTiny(r, _k)) return;
+    final edge = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = c
+      ..strokeWidth =
+          4 /
+          _k // 경계 밖 절반은 잘려 화면에서 2픽셀 안쪽 테두리
+      ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true;
     canvas.save();
     canvas.clipPath(r.path);
-    final start = ((area.left - area.bottom) / gap).floor() * gap;
-    for (var x = start; x < area.right - area.top; x += gap) {
-      // 45도 선: y - top = (x0 + (y)) 꼴로, 왼쪽 아래에서 오른쪽 위로
-      canvas.drawLine(Offset(x + area.bottom, area.bottom), Offset(x + area.top, area.top), line);
-    }
+    canvas.drawPath(r.path, edge);
     canvas.restore();
   }
 

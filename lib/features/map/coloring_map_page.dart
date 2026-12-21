@@ -709,7 +709,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
         if (anc != null)
           '삭제한 뒤에는 ${_nameOf(anc)} 색으로 보여요.'
         else if (kept.isNotEmpty)
-          '삭제한 뒤에는 빗금으로 보여요.'
+          '삭제한 뒤에는 옅은 색으로 보여요.'
         else
           '삭제한 뒤에는 칠하지 않은 곳으로 보여요.',
       ],
@@ -1069,11 +1069,18 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final asset = 'assets/maps/search_${widget.scope.name}.json';
     final rows = _index[asset] ??= (jsonDecode(await rootBundle.loadString(asset)) as List).cast<List<dynamic>>();
     final korea = widget.scope == RegionScope.korea;
+    if (!korea && _worldCodes == null) await (_totalsCache ??= _tops());
+    final valid = korea ? null : _worldCodes;
     final names = {for (final r in rows) r[0] as String: r[1] as String};
     final out = <_Visit>[];
     for (final r in rows) {
       final code = r[0] as String;
       if (korea && code.length == 2) continue; // 시도는 탭이 없다
+      // 묶음(간사이 등)과 탭에 없는 더 깊은 단계는 뺀다. 세부는 상위 지역이 지역 탭에 있는 곳만.
+      if (valid != null && !valid.contains(code)) {
+        final cut = code.lastIndexOf('-');
+        if (code.split('-').length < 3 || !valid.contains(code.substring(0, cut))) continue;
+      }
       final top = korea ? code.replaceFirst(RegExp('^[HL]'), '').substring(0, 2) : code.split('-').first;
       out.add(
         _Visit(code, r[1] as String, r[2] as String)
@@ -1180,6 +1187,9 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   }
 
   /// 시도나 나라마다 단계별 전체 수(방문 기록 창에서 "몇 곳 중 몇 곳"을 보여 줄 때 쓴다).
+  /// 해외 머리글 수에 들어가는 나라, 지역, 세부 코드(안 가 본 곳 목록을 같은 기준으로 거른다).
+  Set<String>? _worldCodes;
+
   Future<Map<String, List<int>>> _tops() async {
     final out = <String, List<int>>{};
     List<int> of(String t) => out[t] ??= [0, 0, 0];
@@ -1211,22 +1221,27 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
         .map((l) => l.asset)
         .firstWhere((a) => a != widget.layers.first.asset, orElse: () => widget.layers.first.asset);
     final regions = await RegionMap.loadAsset(regionsAsset);
+    final codes = <String>{for (final r in countries.regions) r.code};
     final dir = widget.layers.map((l) => l.detailAssetDir).whereType<String>().firstOrNull;
     for (final r in regions.regions) {
       final t = of(r.code.split('-').first);
       if (!r.code.contains('-')) continue;
+      final level1 = <String>[];
       if (grouped.contains(r.code) && dir != null) {
         // 묶음(간사이 등)은 안쪽 도도부현이 지역, 그 안이 세부
         final inner = await RegionMap.loadAsset('$dir/${r.code}.json');
-        t[1] += inner.regions.length;
-        for (final c in inner.regions) {
-          t[2] += index[c.code] ?? 1;
-        }
+        level1.addAll(inner.regions.map((c) => c.code));
       } else {
+        level1.add(r.code);
+      }
+      for (final c in level1) {
         t[1]++;
-        t[2] += index[r.code] ?? 1;
+        codes.add(c);
+        final n = index[c] ?? 0; // 세부가 없는 곳은 세부 수에 넣지 않는다(목록과 같은 기준)
+        t[2] += n;
       }
     }
+    _worldCodes = codes;
     return out;
   }
 
@@ -1783,7 +1798,10 @@ class _Header extends StatelessWidget {
                   ),
                   // 숫자는 실제 기록에서만 나온다. 기록이 없으면 처음 할 일을 알려 준다.
                   if (lines != null)
-                    _SummaryLines(key: const Key('map-summary'), lines: lines!, style: base, strong: accent)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(0, 2, 8, 2),
+                      child: _SummaryLines(key: const Key('map-summary'), lines: lines!, style: base, strong: accent),
+                    )
                   else
                     Text.rich(
                       key: const Key('map-summary'),
@@ -1822,53 +1840,97 @@ class _SummaryLines extends StatelessWidget {
   final TextStyle style;
   final Color strong;
 
-  /// 단계별 방문 수를 한 줄에: '시군구 6/256 2.3%   읍면동 7/3,559 0.2%   리 11/15,165 0.07%'.
-  /// 지도 자리를 덜 차지하게 한 줄로 두고, 좁으면 글자를 조금 줄인다.
+  /// 단계별 방문 수를 단계마다 한 칸씩 나란히. 칸 위에는 단위와 비율, 아래에는 '6 / 256'.
+  /// 두 줄짜리 낮은 칸이라 지도 자리를 적게 쓰면서도 숫자가 서로 붙지 않는다.
   @override
   Widget build(BuildContext context) {
-    final tab = style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.centerLeft,
-      child: Text.rich(
-        TextSpan(
-          style: tab,
-          children: [
-            for (final (i, (unit, n, total)) in lines.indexed) ...[
-              if (i > 0) const TextSpan(text: '    '),
-              TextSpan(text: '$unit '),
-              TextSpan(
-                text: commas(n),
-                style: TextStyle(color: strong, fontWeight: FontWeight.w700),
+    const tab = [FontFeature.tabularFigures()];
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, (unit, n, total)) in lines.indexed) ...[
+            if (i > 0) VerticalDivider(width: 21, thickness: 1, color: AppColors.line),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          unit,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: style.copyWith(fontSize: 13, height: 1.3),
+                        ),
+                      ),
+                      const Spacer(),
+                      if (total > 0)
+                        Text(
+                          percent(n, total).startsWith('0.01% 미만') ? '<0.01%' : percent(n, total),
+                          maxLines: 1,
+                          style: style.copyWith(fontSize: 13, height: 1.3, fontFeatures: tab),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 1),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: commas(n),
+                            style: TextStyle(color: strong, fontWeight: FontWeight.w700),
+                          ),
+                          if (total > 0) TextSpan(text: ' / ${commas(total)}'),
+                        ],
+                      ),
+                      maxLines: 1,
+                      style: style.copyWith(fontSize: 15.5, height: 1.3, fontFeatures: tab),
+                    ),
+                  ),
+                ],
               ),
-              if (total > 0) TextSpan(text: '/${commas(total)} ${percent(n, total)}'),
-            ],
+            ),
           ],
-        ),
-        maxLines: 1,
+        ],
       ),
     );
   }
 }
 
-/// 둘 중 하나를 고르는 전환 버튼. 고른 쪽은 청록으로 채우고 글자를 흰색으로 한다.
+/// 둘 중 하나를 고르는 전환 버튼. 회색 틀 안에 두 칸이 있고, 고른 칸은 청록으로 채운다.
+/// 고르지 않은 칸도 아이콘과 진한 글자로 눌러 바꿀 수 있는 버튼임이 보이게 한다.
 class _ModeSwitch extends StatelessWidget {
-  const _ModeSwitch({required this.labels, required this.keys, required this.selected, required this.onSelect});
+  const _ModeSwitch({
+    required this.labels,
+    required this.icons,
+    required this.keys,
+    required this.selected,
+    required this.onSelect,
+  });
 
   final List<String> labels;
+  final List<IconData> icons;
   final List<Key> keys;
   final int selected;
   final ValueChanged<int> onSelect;
 
   @override
   Widget build(BuildContext context) {
+    final track = Color.alphaBlend(AppColors.tint.withValues(alpha: 0.10), AppColors.card);
     return Container(
-      height: 40,
+      height: 42,
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        border: Border.all(color: AppColors.tint),
-        borderRadius: BorderRadius.circular(8),
+        color: track,
+        border: Border.all(color: AppColors.tint.withValues(alpha: 0.55)),
+        borderRadius: BorderRadius.circular(9),
       ),
-      clipBehavior: Clip.antiAlias,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1877,20 +1939,28 @@ class _ModeSwitch extends StatelessWidget {
               selected: i == selected,
               button: true,
               child: Material(
-                color: i == selected ? AppColors.tint : AppColors.card,
+                color: i == selected ? AppColors.tint : Colors.transparent,
+                borderRadius: BorderRadius.circular(6),
+                clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   key: keys[i],
                   onTap: () => onSelect(i),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    alignment: Alignment.center,
-                    child: Text(
-                      labels[i],
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
-                        color: i == selected ? AppColors.onTint : AppColors.tint,
-                      ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 11),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icons[i], size: 17, color: i == selected ? AppColors.onTint : AppColors.tint),
+                        const SizedBox(width: 5),
+                        Text(
+                          labels[i],
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: i == selected ? AppColors.onTint : AppColors.ink,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -2747,6 +2817,7 @@ class _VisitSheetState extends State<_VisitSheet> {
                             alignment: Alignment.centerLeft,
                             child: _ModeSwitch(
                               labels: const ['다녀온 곳', '안 가 본 곳'],
+                              icons: const [Icons.check_circle_outline, Icons.explore_outlined],
                               keys: const [Key('mode-visited'), Key('mode-unvisited')],
                               selected: _unv ? 1 : 0,
                               onSelect: (i) => setState(() {
@@ -2876,10 +2947,10 @@ class _VisitSheetState extends State<_VisitSheet> {
                       children: [
                         Text(
                           _q.trim().isEmpty || _composing
-                              ? '나라, 도시, 동네 이름으로 찾아보세요.\n옛 이름이나 영문, 한자로도 찾을 수 있어요.'
+                              ? ''
                               : widget.scope == '국내'
-                              ? '일치하는 국내 지역이 없어요.\n해외 나라나 도시는 해외 탭에서 찾아보세요.'
-                              : '일치하는 지역이 없어요.\n띄어쓰기 없이 지역 이름 일부만 넣어 보세요.',
+                              ? '일치하는 곳이 없어요. 해외 지역은 해외 탭에서 찾아요.'
+                              : '일치하는 곳이 없어요.',
                           style: TextStyle(fontSize: 14.5, color: AppColors.muted, height: 1.5),
                         ),
                         if (_q.trim().isNotEmpty && !_composing)
@@ -2997,7 +3068,7 @@ class _VisitSheetState extends State<_VisitSheet> {
   Widget _groupHeader(String top, String name, List<_Visit> rows, int total, bool shut) {
     final n = rows.length;
     final right = _unv
-        ? (total > 0 ? '${commas(n)}곳 남음  방문 ${percent(total - n, total)}' : '${commas(n)}곳 남음')
+        ? (total > n ? '${commas(n)}곳 남음  방문 ${percent(total - n, total)}' : '${commas(n)}곳 남음')
         : (total > 0 ? '${commas(total)}곳 중 ${commas(n)}곳  ${percent(n, total)}' : '${commas(n)}곳');
     final preview = !_unv && shut
         ? (n <= 3
