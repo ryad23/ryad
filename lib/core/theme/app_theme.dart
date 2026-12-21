@@ -9,28 +9,29 @@ class AccentOption {
 
 /// 앱 전체 색과 글꼴.
 ///
-/// 글자와 버튼은 대비를 우선해 고른 색(버튼은 짙은 청록), 지도는 파란 바다 위 밝은 땅,
-/// 다녀온 곳만 선명한 색. 바탕은 푸른 기 없는 밝은 회색.
+/// v0.28: 누런 기(베이지)를 걷어 내고 푸른 기가 살짝 도는 무채색으로 바꿨다. 0.25 디자인 보고서의 색 구성
+/// (남색 글자 #173042 계열, 청회색 주소 #536574, 짙은 청록 동작 #155B64, 삭제 #B13B36, 경계 #657B89)을 바탕으로,
+/// 국내 금융, 지도 앱들이 쓰는 차가운 회색 바탕(F2F4F6 계열)과 흰 판, 중립 회색 땅에 파란 바다를 맞췄다.
+/// 색은 지도에서 다녀온 곳에만 쓰고, 화면 틀은 회색과 남색, 버튼만 청록이다.
 abstract final class AppColors {
   /// 어두운 화면인지. 앱 맨 위에서 화면 모드에 맞춰 정하고, 바뀌면 화면 전체를 다시 그린다.
   static bool dark = false;
 
-  // 어두운 색은 iOS 다크 모드 system colors와 지도 앱의 밤 지도를 따랐다.
-  static Color get paper => dark ? const Color(0xFF000000) : const Color(0xFFF3F2EE); // 화면 바탕(푸른 기 없는 밝은 회색, 흰 판과 구분)
-  static Color get card => dark ? const Color(0xFF1C1C1E) : const Color(0xFFFFFFFF); // 판
-  static Color get ink => dark ? const Color(0xFFF2F2F7) : const Color(0xFF1C1C1E); // 글자
-  static Color get muted => dark ? const Color(0xFFA1A1A8) : const Color(0xFF62626A); // 보조 글자
-  static Color get line => dark ? const Color(0xFF3A3A3C) : const Color(0xFFDEDCD5); // 구분선
-  static Color get sea => dark ? const Color(0xFF15273A) : const Color(0xFFB5DAF5); // 바다
-  static Color get land => dark ? const Color(0xFF2E2E31) : const Color(0xFFF7F5F0); // 안 가 본 땅
-  static Color get landEdge => dark ? const Color(0xFF55555A) : const Color(0xFFB9B4AA); // 땅 사이 경계(밝은 땅과 대비를 높임)
-  static Color get groupEdge => dark ? const Color(0xFF9A9AA0) : const Color(0xFF6E6A62); // 상위 경계(시도)
-  static Color get highlight => dark ? const Color(0xFFFFFFFF) : const Color(0xFF1C1C1E); // 선택 테두리
-  static Color get danger => dark ? const Color(0xFFFF6961) : const Color(0xFFD70015); // 지우기
-  static Color get tint => dark ? const Color(0xFF5CC6BF) : const Color(0xFF105E61); // 버튼, 선택(짙은 청록: 흰 바탕 대비 7:1 이상)
-  static Color get onTint => dark ? const Color(0xFF0B1F1F) : const Color(0xFFFFFFFF); // 버튼 위 글자
-  static Color get raised => dark ? const Color(0xFF2C2C2E) : const Color(0xFFF7F3EC); // 한 단 올린 판
-  static Color get switchOff => dark ? const Color(0xFF39393D) : const Color(0xFFE9E9EA);
+  static Color get paper => dark ? const Color(0xFF0E141B) : const Color(0xFFF2F4F6); // 화면 바탕(차가운 밝은 회색)
+  static Color get card => dark ? const Color(0xFF18212B) : const Color(0xFFFFFFFF); // 판
+  static Color get ink => dark ? const Color(0xFFE6EDF1) : const Color(0xFF17222F); // 글자(남색이 도는 검정)
+  static Color get muted => dark ? const Color(0xFFA6B5C0) : const Color(0xFF536574); // 보조 글자(청회색)
+  static Color get line => dark ? const Color(0xFF2B3641) : const Color(0xFFE1E6EA); // 구분선
+  static Color get sea => dark ? const Color(0xFF12293B) : const Color(0xFFAAD3EE); // 바다
+  static Color get land => dark ? const Color(0xFF26313C) : const Color(0xFFFAFBFC); // 안 가 본 땅(중립 흰색)
+  static Color get landEdge => dark ? const Color(0xFF4C5A67) : const Color(0xFFB3BEC7); // 땅 사이 경계
+  static Color get groupEdge => dark ? const Color(0xFF8A9EAC) : const Color(0xFF5E7381); // 상위 경계(시도)
+  static Color get highlight => dark ? const Color(0xFFFFFFFF) : const Color(0xFF17222F); // 선택 테두리
+  static Color get danger => dark ? const Color(0xFFFF8A80) : const Color(0xFFB13B36); // 지우기
+  static Color get tint => dark ? const Color(0xFF8DD5CA) : const Color(0xFF155B64); // 버튼, 선택(짙은 청록)
+  static Color get onTint => dark ? const Color(0xFF0B1F22) : const Color(0xFFFFFFFF); // 버튼 위 글자
+  static Color get raised => dark ? const Color(0xFF222C37) : const Color(0xFFF5F7F9); // 한 단 올린 판
+  static Color get switchOff => dark ? const Color(0xFF35414C) : const Color(0xFFDDE3E8);
 
   static const accents = [
     AccentOption('주황', Color(0xFFFF9500)),

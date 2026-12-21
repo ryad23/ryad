@@ -508,7 +508,7 @@ class _Bubble extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 15.5,
                         height: 1.6,
-                        color: AppColors.dark ? const Color(0xFFD1D1D6) : const Color(0xFF3A3A3C),
+                        color: AppColors.dark ? const Color(0xFFD5DEE4) : const Color(0xFF3B4B57),
                         letterSpacing: -0.2,
                       ),
                     ),
