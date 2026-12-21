@@ -71,8 +71,10 @@ class RegionMap {
     }
     if (best != null || tolerance <= 0) return best;
     // 바다를 눌렀을 때: 가까운 지역 중 가장 작은 곳(섬·작은 나라)을 고른다.
+    // 큰 지역은 경계 상자가 바다까지 넓게 덮으므로(대한민국 상자가 서해 건너까지 닿는 등) 화면에서 작게 보이는 곳만 본다.
     for (final r in regions) {
-      if (_distToRect(p, r.bounds) > tolerance) continue;
+      final side = r.bounds.width > r.bounds.height ? r.bounds.width : r.bounds.height;
+      if (side > tolerance * 3 || _distToRect(p, r.bounds) > tolerance) continue;
       if (best == null || _area(r.bounds) < _area(best.bounds)) best = r;
     }
     return best;
