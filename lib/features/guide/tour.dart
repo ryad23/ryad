@@ -59,60 +59,50 @@ class Tour extends ChangeNotifier {
       home: 0,
       target: const Key('layer-tabs'),
       title: '탭으로 칠할 단위를 골라요',
-      body: '시군구와 읍면동 중에서 골라요.\n탭을 바꿔도 보던 곳은 그대로예요.',
+      body: '단위를 바꿔도 보던 위치는 그대로예요.',
       before: (t) async => t.pages[RegionScope.korea]?.tourShow(layer: 0),
     ),
     TourStep(
       home: 0,
       target: const Key('selection-panel'),
-      title: '지도를 누르면 고르기만 해요',
-      body: '고른 곳의 이름이 아래에 나와요.\n같은 곳을 다시 누르면 선택이 풀려요.',
+      title: '지도에서 종로구를 고르세요',
+      body: '같은 곳을 다시 누르면 선택이 풀려요.',
       before: (t) async => t.pages[RegionScope.korea]?.tourShow(code: '11110'),
     ),
     TourStep(
       home: 0,
       target: const Key('paint-button'),
-      title: '종로구 칠하기를 눌러야 저장돼요',
-      body: '버튼에 저장할 곳의 이름이 적혀 있어요.\n색 점으로 이곳만 다른 색을 고를 수 있어요.',
+      title: '종로구 칠하기',
+      body: '눌러야 저장돼요. 색 점으로 칠할 색을 고를 수 있어요.',
       before: (t) async => t._demo(fill: {'korea:11110'}),
     ),
-    const TourStep(
-      home: 0,
-      target: Key('photo-button'),
-      title: '사진으로도 남길 수 있어요',
-      body: '사진이 지역 모양에 맞춰 지도에 들어가요.\n판의 작은 사진을 누르면 크게 보여요.',
-    ),
+    const TourStep(home: 0, target: Key('photo-button'), title: '사진으로도 남길 수 있어요', body: '사진을 누르면 크게 볼 수 있어요.'),
     TourStep(
       home: 0,
       target: const Key('zoom-controls'),
       title: '확대하면 읍면동이 보여요',
-      body: '읍이나 면을 고른 뒤\n다녀온 리를 목록에서 한 번에 저장해요.',
+      body: '읍이나 면을 고른 뒤 다녀온 리를 모두 고르세요.',
       before: (t) async {
         t._demo();
         await t.pages[RegionScope.korea]?.tourShow(code: 'H1111053000');
       },
     ),
     const TourStep(home: 0, target: Key('region-find'), title: '지역 찾기', body: '사직동, 해운대처럼 이름 일부만 써도 돼요.'),
-    const TourStep(home: 0, target: Key('visit-list'), title: '다녀온 곳', body: '시군구, 읍면동별로 모아 보고\n시도를 골라 몇 곳 다녀왔는지 봐요.'),
-    const TourStep(
-      home: 0,
-      target: Key('share-map'),
-      title: '지도 공유',
-      body: '공유할 범위를 지도에서 맞춘 뒤 누르세요.\n보내기 전에 사진과 방문 수를 고를 수 있어요.',
-    ),
+    const TourStep(home: 0, target: Key('visit-list'), title: '다녀온 곳', body: '시도별로 다녀온 곳을 확인하세요. 별을 누르면 즐겨찾기예요.'),
+    const TourStep(home: 0, target: Key('share-map'), title: '지도 공유', body: '공유할 범위를 지도에서 맞추세요.'),
     // 해외
     TourStep(
       home: 1,
       target: const Key('layer-tabs'),
-      title: '해외는 나라, 지역, 세부',
-      body: '세부 지역은 지도를 확대하면 나와요.',
+      title: '해외 지도의 기록 단위',
+      body: '확대하면 더 작은 지역이 보여요.',
       before: (t) async => t.pages[RegionScope.world]?.tourShow(layer: 2),
     ),
     TourStep(
       home: 1,
       target: const Key('selection-panel'),
       title: '옅은 색은 일부만 다녀온 곳',
-      body: '오사카시처럼 안쪽 일부만 칠하면 오사카부는 옅은 색이에요.\n다녀온 곳 이름은 아래에 나와요.',
+      body: '고르면 이름표에 몇 곳 중 몇 곳인지 나와요.',
       before: (t) async {
         t._demo(fill: {'world:JPN-1-5-28'}, partial: {'world:JPN-1-5'});
         await t.pages[RegionScope.world]?.tourShow(code: 'JPN-1-5');
@@ -121,13 +111,13 @@ class Tour extends ChangeNotifier {
     TourStep(
       home: 1,
       target: const Key('region-find'),
-      title: '다른 이름으로 찾기',
-      body: '북경, 사이공, Tokyo로도 검색할 수 있어요.',
+      title: '다른 표기로 찾기',
+      body: '예: 도쿄 또는 Tokyo',
       before: (t) async => t._demo(),
     ),
     // 설정
-    const TourStep(home: 2, target: Key('accent-row'), title: '기본 방문 색', body: '새로 칠할 때 쓸 색이에요.\n바꾸면 기존 기록도 바꿀지 물어봐요.'),
-    const TourStep(home: 2, target: Key('theme-0'), title: '화면 모드', body: '휴대폰 설정을 따르거나\n밝게, 어둡게로 정해 둘 수 있어요.'),
+    const TourStep(home: 2, target: Key('accent-row'), title: '기본 방문 색', body: '새 기록에 쓸 색이에요.'),
+    const TourStep(home: 2, target: Key('theme-0'), title: '화면 모드', body: '화면 밝기를 어떻게 정할까요?'),
     const TourStep(home: 2, target: Key('guide-again'), title: '사용 안내', body: '이 안내는 여기서 다시 볼 수 있어요.'),
   ];
 

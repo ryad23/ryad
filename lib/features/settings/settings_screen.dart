@@ -71,8 +71,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final all = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('기본 방문 색을 바꿀까요?'),
-        content: Text('$old에서 ${withRo(next)}. 어디에 적용할까요?', style: const TextStyle(height: 1.5)),
+        title: Row(
+          children: [
+            _Dot(AppColors.accents[prefs.accentIndex].color),
+            const SizedBox(width: 6),
+            Text('$old에서 '),
+            _Dot(AppColors.accents[i].color),
+            const SizedBox(width: 6),
+            Flexible(child: Text(withRo(next))),
+          ],
+        ),
+        content: const Text('어디에 적용할까요? 다른 색으로 칠한 곳은 바뀌지 않아요.', style: TextStyle(height: 1.5)),
         actionsOverflowDirection: VerticalDirection.down,
         actionsOverflowButtonSpacing: 4,
         actions: [
@@ -144,7 +153,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                  child: Text('새로 칠할 때 쓸 색이에요.', style: TextStyle(fontSize: 13, color: AppColors.muted)),
+                  child: Text('새 기록에 쓸 색이에요.', style: TextStyle(fontSize: 13, color: AppColors.muted)),
                 ),
                 const _Section('화면'),
                 for (final (i, label) in const [(0, '휴대폰 설정 따르기'), (1, '밝게'), (2, '어둡게')])
@@ -160,7 +169,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _Row(
                   key: const Key('show-photos'),
                   title: '지도에 사진 표시',
-                  subtitle: prefs.showPhotos ? '사진을 넣은 곳은 사진으로 보여요.' : '사진을 넣은 곳도 색으로 보여요. 사진은 그대로 남아요.',
+                  subtitle: prefs.showPhotos ? null : '사진은 기록에 남아요.',
                   onTap: () => prefs.setShowPhotos(!prefs.showPhotos),
                   trailing: Switch(value: prefs.showPhotos, onChanged: prefs.setShowPhotos),
                 ),
@@ -352,4 +361,22 @@ class _Swatch extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 색 견본 동그라미(색 이름 옆에).
+class _Dot extends StatelessWidget {
+  const _Dot(this.color);
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 18,
+    height: 18,
+    decoration: BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      border: Border.all(color: AppColors.ink.withValues(alpha: 0.25)),
+    ),
+  );
 }

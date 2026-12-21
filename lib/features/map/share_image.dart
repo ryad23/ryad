@@ -201,7 +201,7 @@ class _SharePreviewSheetState extends State<SharePreviewSheet> {
                   ? Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('공유할 이미지를 만들지 못했어요.', style: TextStyle(color: AppColors.muted)),
+                        Text('지도를 이미지로 만들지 못했어요.', style: TextStyle(color: AppColors.muted)),
                         TextButton(onPressed: _build, child: const Text('다시 만들기')),
                       ],
                     )

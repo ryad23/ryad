@@ -327,11 +327,11 @@ void main() {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
-      expect(find.textContaining('곳 남음  방문'), findsWidgets); // 시도 줄마다 남은 수와 방문 비율
+      expect(find.textContaining('곳 남음'), findsWidgets); // 시도 줄마다 남은 수
       expect(find.text('중구'), findsNothing);
       await tester.tap(find.byKey(const Key('fold-all'))); // 모두 펼치기
       await tester.pump();
-      await tester.tap(find.byTooltip('즐겨찾기').first);
+      await tester.tap(find.byTooltip('즐겨찾기 추가').first);
       for (var i = 0; i < 5; i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));

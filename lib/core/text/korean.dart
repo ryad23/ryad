@@ -31,12 +31,12 @@ String commas(int n) {
 /// 읍면동이, 리가.
 String withSubj(String word) => '$word${_hasFinal(word) ? '이' : '가'}';
 
-/// 방문 비율(2.3%, 0.04%, 0.01% 미만). 아주 작은 비율도 0%로 보이지 않게 자릿수를 늘린다.
+/// 비율. 0.01%보다 작으면 빈 문자열(첫 기록이 '거의 없음'처럼 보이지 않게, 곳 수만 보인다).
 String percent(int n, int total) {
   if (total <= 0 || n <= 0) return '0%';
   final v = n * 100 / total;
   if (v >= 100) return '100%';
-  if (v < 0.01) return '0.01% 미만';
+  if (v < 0.01) return '';
   final s = v < 1 ? v.toStringAsFixed(2) : v.toStringAsFixed(1);
   return '${s.replaceFirst(RegExp(r'\.?0+$'), '')}%';
 }

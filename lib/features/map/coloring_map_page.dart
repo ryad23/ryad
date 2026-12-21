@@ -700,18 +700,25 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     }
     if (!mounted) return;
     final anc = _paintedAncestor(r.code);
+    final keptDesc = kept.isEmpty
+        ? ''
+        : kept.length <= 2
+        ? kept.join(', ')
+        : '${kept.first} 외 ${commas(kept.length - 1)}곳';
+    // 안쪽 기록이 모두 있으면(리 7곳 모두 등) 지워도 계속 색칠돼 보인다. 그 결과를 미리 알린다.
+    final stillFull = kept.isNotEmpty && _touched().complete.contains(r.code);
     final ok = await _confirm(
-      title: '${withObj('${r.name} 기록')} 삭제할까요?',
+      title: kept.isNotEmpty ? '${r.name}에 직접 남긴 기록만 지울까요?' : '${withObj('${r.name} 기록')} 삭제할까요?',
       lines: [
-        photo ? '${r.name}의 색과 앱에 저장한 사진 1장이 삭제돼요. 휴대전화 원본은 남아요.' : '${r.name}에 칠한 색이 지워져요.',
-        if (kept.isNotEmpty)
-          '${kept.length == 1 ? kept.first : '${kept.first} 외 ${commas(kept.length - 1)}곳'} 기록은 남아요.',
         if (anc != null)
           '삭제한 뒤에는 ${_nameOf(anc)} 색으로 보여요.'
+        else if (stillFull)
+          '$keptDesc 기록은 남아요. 안쪽을 모두 다녀와서 ${withTopic(r.name)} 계속 색칠돼요.'
         else if (kept.isNotEmpty)
-          '삭제한 뒤에는 옅은 색으로 보여요.'
+          '$keptDesc 기록이 남아 ${withTopic(r.name)} 옅은 색으로 보여요.'
         else
-          '삭제한 뒤에는 칠하지 않은 곳으로 보여요.',
+          '${r.name}의 방문 색이 사라져요.',
+        if (photo) '앱에 저장한 사진 1장도 삭제돼요. 휴대전화 원본은 남아요.',
       ],
       action: '${r.name.length <= 8 ? '${r.name} ' : ''}기록 ${photo ? '1건과 사진 1장' : '1건'} 삭제',
     );
@@ -725,7 +732,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final ci = widget.store.colorOf(key) ?? _prefs.accentIndex;
     final ok = await _confirm(
       title: '${r.name} 사진을 삭제할까요?',
-      lines: ['앱에 저장한 사진만 삭제돼요. 휴대전화 원본 사진은 그대로예요.', '${r.name} 방문 기록은 남고 ${AppColors.accents[ci].name}색으로 보여요.'],
+      lines: ['앱에서만 삭제돼요. 휴대전화 원본은 남아요.', '${r.name} 방문 기록은 남고 ${AppColors.accents[ci].name}색으로 보여요.'],
       action: '사진 삭제',
     );
     if (ok && mounted) await _photos?.removePhoto(key);
@@ -776,13 +783,13 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     _zoomToBounds(bounds);
   }
 
-  Future<void> _openRiSheet(RegionShape emd) async {
+  Future<void> _openRiSheet(RegionShape emd, {String? focus}) async {
     final ris = _ri?.risOf(emd.code) ?? const <Ri>[];
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       enableDrag: false, // 저장하지 않은 선택이 끌어내리기로 사라지지 않게
-      builder: (c) => _RiSheet(title: '${emd.name}의 리', ris: ris, store: widget.store, keyOf: _key),
+      builder: (c) => _RiSheet(title: '${emd.name}의 리', ris: ris, store: widget.store, keyOf: _key, focus: focus),
     );
   }
 
@@ -935,6 +942,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   }
 
   /// 목록에서 고른 곳으로 지도를 옮기고 그곳을 고른다.
+  static const _dokdoRi = 'L4794025027';
+
   Future<void> _goTo(String code) async {
     {
       final lv = _levelOf(code);
@@ -1002,8 +1011,23 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
       }
     }
     if (bounds == null) return;
+    if (widget.scope == RegionScope.korea) {
+      if (code == _dokdoRi) {
+        // 독도리를 찾았으면 섬부터 보여 준다.
+        bounds = Rect.fromCenter(center: const Offset(1066.6, 249.85), width: 8, height: 5);
+      } else if (bounds.left < 1000 && bounds.right > 1000) {
+        // 울릉군, 울릉읍, 경북은 독도까지 맞추면 본섬이 너무 작아진다: 본섬 쪽으로 맞춘다.
+        bounds = Rect.fromLTRB(bounds.left, bounds.top, math.min(bounds.right, 930), bounds.bottom);
+      }
+    }
     setState(() => _selected = target);
     _zoomToBounds(bounds);
+    // 리를 찾았으면 그 읍면의 리 목록을 열어 그 줄을 보여 준다(체크는 하지 않는다).
+    final emd = target;
+    if (widget.scope == RegionScope.korea && code.startsWith('L') && emd != null && emd.code.startsWith('H')) {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (mounted) await _openRiSheet(emd, focus: code);
+    }
   }
 
   /// 사진을 화면 가득 크게 본다(두 손가락으로 확대).
@@ -1454,7 +1478,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                     : map.regions.length;
                 const area = '';
                 _summaryLine = total > 0
-                    ? '$area${_l.unit} ${commas(total)}곳 중 ${commas(count)}곳 방문 ${percent(count, total)}'
+                    ? '$area${_l.unit} ${commas(total)}곳 중 ${commas(count)}곳 방문 ${percent(count, total)}'.trimRight()
                     : '$area방문 ${_l.unit} ${commas(count)}곳';
                 // 기록이 바뀌면 단계별 방문 수(머리글 세 줄)를 다시 센다.
                 final sig = '${widget.store.visitedKeys.length}|${_photos?.keys.length}|${_ri != null}';
@@ -1550,6 +1574,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                                                   fillOf: fill,
                                                   zoom: _zoom,
                                                   selected: sel,
+                                                  selectedNote: sel == null ? null : _partialNote(sel),
                                                   textScale: MediaQuery.textScalerOf(context).scale(1),
                                                   fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
                                                 ),
@@ -1592,6 +1617,27 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
               },
             ),
     );
+  }
+
+  /// 일부만 다녀온 곳이면 고른 이름표에 붙일 '2/17'(안쪽 몇 곳 중 몇 곳). 아니면 null.
+  String? _partialNote(RegionShape sel) {
+    if (widget.store.isVisited(_key(sel.code))) return null;
+    final isEmd = _map?.byCode(sel.code) == null;
+    final ris = isEmd ? (_ri?.risOf(sel.code) ?? const <Ri>[]) : const <Ri>[];
+    if (ris.isNotEmpty) {
+      final done = ris.where((r) => widget.store.isVisited(_key(r.code))).length;
+      return done > 0 && done < ris.length ? '$done/${ris.length}' : null;
+    }
+    if (isEmd && widget.scope == RegionScope.korea) return null;
+    if (widget.scope == RegionScope.korea && sel.code.length == 2) return null;
+    final inside = _insideCount(sel.code);
+    final total =
+        _detailOf(sel.code)?.regions.length ??
+        _detailIndex?[sel.code] ??
+        (_l.countGroups && isEmd && _groups?.byCode(sel.code) != null
+            ? _map?.regions.where((r) => r.group == sel.code).length
+            : null);
+    return inside > 0 && total != null && inside < total ? '$inside/$total' : null;
   }
 
   Widget _regionCard(RegionShape sel, RegionFill f, PhotoStore? photos) {
@@ -1856,22 +1902,22 @@ class _SummaryLines extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  // 단위는 자르지 않는다. 비율이 길면 비율 쪽만 줄인다.
                   Row(
                     children: [
-                      Flexible(
-                        child: Text(
-                          unit,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: style.copyWith(fontSize: 13, height: 1.3),
-                        ),
-                      ),
-                      const Spacer(),
-                      if (total > 0)
-                        Text(
-                          percent(n, total).startsWith('0.01% 미만') ? '<0.01%' : percent(n, total),
-                          maxLines: 1,
-                          style: style.copyWith(fontSize: 13, height: 1.3, fontFeatures: tab),
+                      Text(unit, maxLines: 1, style: style.copyWith(fontSize: 13, height: 1.3)),
+                      const SizedBox(width: 6),
+                      if (total > 0 && percent(n, total).isNotEmpty)
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              percent(n, total),
+                              maxLines: 1,
+                              style: style.copyWith(fontSize: 13, height: 1.3, fontFeatures: tab),
+                            ),
+                          ),
                         ),
                     ],
                   ),
@@ -1903,28 +1949,59 @@ class _SummaryLines extends StatelessWidget {
   }
 }
 
-/// 둘 중 하나를 고르는 전환 버튼. 회색 틀 안에 두 칸이 있고, 고른 칸은 청록으로 채운다.
+/// 여러 칸 중 하나를 고르는 전환 버튼. 연한 청록 틀 안에 칸을 두고, 고른 칸은 청록으로 채운다.
 /// 고르지 않은 칸도 아이콘과 진한 글자로 눌러 바꿀 수 있는 버튼임이 보이게 한다.
 class _ModeSwitch extends StatelessWidget {
   const _ModeSwitch({
     required this.labels,
-    required this.icons,
     required this.keys,
     required this.selected,
     required this.onSelect,
+    this.expand = false,
   });
 
   final List<String> labels;
-  final List<IconData> icons;
   final List<Key> keys;
   final int selected;
   final ValueChanged<int> onSelect;
 
+  /// true면 칸을 같은 너비로 늘려 줄을 채운다.
+  final bool expand;
+
   @override
   Widget build(BuildContext context) {
     final track = Color.alphaBlend(AppColors.tint.withValues(alpha: 0.10), AppColors.card);
+    Widget cell(int i) => Semantics(
+      selected: i == selected,
+      button: true,
+      child: Material(
+        color: i == selected ? AppColors.tint : Colors.transparent,
+        borderRadius: BorderRadius.circular(6),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: keys[i],
+          onTap: () => onSelect(i),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            alignment: Alignment.center,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                labels[i],
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: i == selected ? AppColors.onTint : AppColors.ink,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
     return Container(
-      height: 42,
+      height: 44,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: track,
@@ -1932,41 +2009,8 @@ class _ModeSwitch extends StatelessWidget {
         borderRadius: BorderRadius.circular(9),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            Semantics(
-              selected: i == selected,
-              button: true,
-              child: Material(
-                color: i == selected ? AppColors.tint : Colors.transparent,
-                borderRadius: BorderRadius.circular(6),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  key: keys[i],
-                  onTap: () => onSelect(i),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 11),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(icons[i], size: 17, color: i == selected ? AppColors.onTint : AppColors.tint),
-                        const SizedBox(width: 5),
-                        Text(
-                          labels[i],
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: i == selected ? AppColors.onTint : AppColors.ink,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
+        mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+        children: [for (var i = 0; i < labels.length; i++) expand ? Expanded(child: cell(i)) : cell(i)],
       ),
     );
   }
@@ -2426,7 +2470,10 @@ class _Chip extends StatelessWidget {
 
 /// 읍면 안의 리 고르기. 고른 것은 저장을 눌러야 한꺼번에 남는다.
 class _RiSheet extends StatefulWidget {
-  const _RiSheet({required this.title, required this.ris, required this.store, required this.keyOf});
+  const _RiSheet({required this.title, required this.ris, required this.store, required this.keyOf, this.focus});
+
+  /// 찾기에서 고른 리: 그 줄까지 내려 옅게 표시한다(체크는 사용자가 한다).
+  final String? focus;
 
   final String title;
   final List<Ri> ris;
@@ -2444,7 +2491,22 @@ class _RiSheetState extends State<_RiSheet> {
   };
   late final Set<String> _on = {..._saved};
 
+  // 개수가 같아도 고른 리가 다르면 바뀐 것이다(동부리 대신 금구리).
   bool get _dirty => _on.length != _saved.length || !_on.containsAll(_saved);
+
+  static const _rowHeight = 56.0;
+  late final _scroll = ScrollController(
+    initialScrollOffset: () {
+      final i = widget.ris.indexWhere((r) => r.code == widget.focus);
+      return i <= 1 ? 0.0 : (i - 1) * _rowHeight;
+    }(),
+  );
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   Future<void> _save() async {
     for (final r in widget.ris) {
@@ -2463,8 +2525,8 @@ class _RiSheetState extends State<_RiSheet> {
     final choice = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('바꾼 선택을 저장할까요?'),
-        content: const Text('저장하지 않으면 이번에 바꾼 것만 사라지고, 전에 저장한 리는 그대로예요.'),
+        title: const Text('변경 내용을 저장할까요?'),
+        content: const Text('저장하지 않아도 이전 기록은 남아요.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, 'keep'), child: const Text('계속 고르기')),
           TextButton(
@@ -2536,14 +2598,30 @@ class _RiSheetState extends State<_RiSheet> {
             const Divider(),
             Flexible(
               child: ListView.builder(
+                controller: _scroll,
                 shrinkWrap: true,
                 itemCount: ris.length,
+                itemExtent: MediaQuery.textScalerOf(context).scale(1) > 1.2 ? null : _rowHeight,
                 itemBuilder: (context, i) {
                   final r = ris[i];
+                  final found = r.code == widget.focus;
                   return CheckboxListTile(
+                    key: found ? const Key('ri-found') : null,
                     value: _on.contains(r.code),
+                    tileColor: found ? AppColors.tint.withValues(alpha: 0.10) : null,
                     onChanged: (v) => setState(() => v == true ? _on.add(r.code) : _on.remove(r.code)),
-                    title: Text(r.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                    title: Row(
+                      children: [
+                        Flexible(
+                          child: Text(r.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                        ),
+                        if (found)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 10),
+                            child: Text('검색 결과', style: TextStyle(fontSize: 13, color: AppColors.tint)),
+                          ),
+                      ],
+                    ),
                     controlAffinity: ListTileControlAffinity.trailing,
                     activeColor: accent,
                   );
@@ -2563,7 +2641,17 @@ class _RiSheetState extends State<_RiSheet> {
                     child: FilledButton(
                       key: const Key('ri-save'),
                       onPressed: _dirty ? _save : null,
-                      child: Text(done == 0 ? '저장' : '${commas(done)}곳 저장'),
+                      style: done == 0 && _saved.isNotEmpty
+                          ? FilledButton.styleFrom(backgroundColor: AppColors.danger)
+                          : null,
+                      // 모두 해제하면 저장이 곧 삭제다: 결과를 버튼에 밝힌다.
+                      child: Text(
+                        done == 0 && _saved.isNotEmpty
+                            ? '리 기록 ${commas(_saved.length)}건 삭제'
+                            : done == 0
+                            ? '저장'
+                            : '${commas(done)}곳 저장',
+                      ),
                     ),
                   ),
                 ],
@@ -2643,10 +2731,27 @@ class _VisitSheetState extends State<_VisitSheet> {
   late int _tab = widget.initialTab.clamp(0, widget.levels.length - 1);
   String? _top;
 
-  /// true면 안 가 본 곳 목록(묶음은 처음에 모두 접혀 있고 즐겨찾기가 맨 위).
-  bool _unv = false;
+  /// 0 전체, 1 다녀온 곳, 2 안 가 본 곳. 지도에서 '다녀온 곳'을 눌러 열었으므로 다녀온 곳부터.
+  int _mode = 1;
+  bool get _unv => _mode == 2;
+  bool get _every => _mode == 0;
+
+  /// 전체와 안 가 본 곳은 길어서 묶음이 처음에 접혀 있다([_open]에 든 것만 펼침).
+  bool get _closedByDefault => _mode != 1;
+
+  /// 즐겨찾기만: 세 목록 어디에서나 쓰는 거르기. 방문 수는 바꾸지 않는다.
   bool _favOnly = false;
+
+  /// 즐겨찾기만 보는 중에 별을 끈 곳. 줄이 갑자기 사라지지 않게 거르기를 바꿀 때까지 남겨 둔다.
+  final _unstarred = <String>{};
   final _open = <String>{};
+  static int _byPlace(_Visit a, _Visit b) {
+    final t = a.topName.compareTo(b.topName);
+    if (t != 0) return t;
+    final p = a.parent.compareTo(b.parent);
+    return p != 0 ? p : a.name.compareTo(b.name);
+  }
+
   late final Future<List<_Visit>> _unvisited = () async {
     final seen = {for (final v in await _visits) v.code};
     final out = [
@@ -2654,12 +2759,17 @@ class _VisitSheetState extends State<_VisitSheet> {
         if (!seen.contains(v.code)) v,
     ];
     // 다녀온 곳 목록처럼 시도(나라) 이름 순, 그 안은 상위 주소와 이름 순.
-    return out..sort((a, b) {
-      final t = a.topName.compareTo(b.topName);
-      if (t != 0) return t;
-      final p = a.parent.compareTo(b.parent);
-      return p != 0 ? p : a.name.compareTo(b.name);
-    });
+    return out..sort(_byPlace);
+  }();
+
+  /// 전체: 모든 곳. 다녀온 곳은 다녀온 곳 목록의 줄(오른쪽 상태가 있는)로 바꿔 넣는다.
+  final _seen = <String>{};
+  late final Future<List<_Visit>> _everything = () async {
+    final visits = await _visits;
+    final byCode = {for (final v in visits) v.code: v};
+    _seen.addAll(byCode.keys);
+    final out = [for (final v in await widget.loadAll()) byCode.remove(v.code) ?? v, ...byCode.values];
+    return out..sort(_byPlace);
   }();
   MapPrefs get _prefs => MapPrefs.current;
   String _favKey(_Visit v) => '${widget.scope == '국내' ? 'korea' : 'world'}:${v.code}';
@@ -2697,7 +2807,7 @@ class _VisitSheetState extends State<_VisitSheet> {
 
   void _setQuery(String v) => setState(() {
     _q = v;
-    if (!_unv) _found = widget.search(v);
+    if (widget.autofocus) _found = widget.search(v);
     if (widget.autofocus) _lastQuery = v;
   });
 
@@ -2741,15 +2851,18 @@ class _VisitSheetState extends State<_VisitSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final searching = (_q.trim().isNotEmpty && !_unv) || widget.autofocus;
-    final filter = _unv ? _norm(_q.trim()) : '';
+    // 돋보기로 연 창만 전체 지역 찾기. 목록에서는 검색칸이 지금 목록을 이름으로 거른다.
+    final searching = widget.autofocus;
+    final filter = searching ? '' : _norm(_q.trim());
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       // 목록이 짧아도 화면 대부분을 차지하게 연다(작게 열리면 보기 힘들다).
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.88 - MediaQuery.viewInsetsOf(context).bottom,
         child: FutureBuilder<List<_Visit>>(
-          future: searching ? (_found ?? Future.value(const <_Visit>[])) : (_unv ? _unvisited : _visits),
+          future: searching
+              ? (_found ?? Future.value(const <_Visit>[]))
+              : (_unv ? _unvisited : (_every ? _everything : _visits)),
           builder: (context, snap) {
             final data = snap.data;
             final all = searching ? data : data?.where((v) => _top == null || v.top == _top).toList();
@@ -2759,7 +2872,7 @@ class _VisitSheetState extends State<_VisitSheet> {
                       ?.where(
                         (v) =>
                             v.level == _level &&
-                            (!_favOnly || _isFav(v)) &&
+                            (!_favOnly || _isFav(v) || _unstarred.contains(v.code)) &&
                             (filter.isEmpty || _norm(v.name).contains(filter) || _norm(v.parent).contains(filter)),
                       )
                       .toList();
@@ -2773,7 +2886,7 @@ class _VisitSheetState extends State<_VisitSheet> {
                     controller: _ctl,
                     autofocus: widget.autofocus,
                     decoration: InputDecoration(
-                      hintText: _unv ? '이름으로 찾기' : '지역 검색',
+                      hintText: searching ? '지역 검색' : '이름으로 찾기',
                       prefixIcon: const Icon(Icons.search),
                       suffixIcon: _q.isEmpty
                           ? null
@@ -2807,28 +2920,21 @@ class _VisitSheetState extends State<_VisitSheet> {
                     ),
                   )
                 else ...[
+                  // 전체, 다녀온 곳, 안 가 본 곳: 셋으로 나뉜 전환 버튼(고른 칸이 채워진다).
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: _ModeSwitch(
+                      labels: const ['전체', '다녀온 곳', '안 가 본 곳'],
+                      keys: const [Key('mode-all'), Key('mode-visited'), Key('mode-unvisited')],
+                      selected: _mode,
+                      expand: true,
+                      onSelect: (i) => setState(() => _mode = i),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
                     child: Row(
                       children: [
-                        // 다녀온 곳과 안 가 본 곳: 둘로 나뉜 전환 버튼(고른 쪽이 채워진다).
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: _ModeSwitch(
-                              labels: const ['다녀온 곳', '안 가 본 곳'],
-                              icons: const [Icons.check_circle_outline, Icons.explore_outlined],
-                              keys: const [Key('mode-visited'), Key('mode-unvisited')],
-                              selected: _unv ? 1 : 0,
-                              onSelect: (i) => setState(() {
-                                _unv = i == 1;
-                                _ctl.clear();
-                                _q = '';
-                                _found = null;
-                              }),
-                            ),
-                          ),
-                        ),
                         if (data != null && data.isNotEmpty)
                           TextButton.icon(
                             key: const Key('visit-top'),
@@ -2840,6 +2946,31 @@ class _VisitSheetState extends State<_VisitSheet> {
                               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                             ),
                           ),
+                        const Spacer(),
+                        // 즐겨찾기만: 체크 상자로 켜고 끈다(어느 목록에서나).
+                        InkWell(
+                          key: const Key('fav-only'),
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: () => setState(() {
+                            _favOnly = !_favOnly;
+                            _unstarred.clear();
+                          }),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 2, 10, 2),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IgnorePointer(
+                                  child: Checkbox(value: _favOnly, onChanged: (_) {}, activeColor: AppColors.tint),
+                                ),
+                                Text(
+                                  '즐겨찾기만',
+                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.ink),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -2862,7 +2993,10 @@ class _VisitSheetState extends State<_VisitSheet> {
                         final name = _top != null ? data.firstWhere((v) => v.top == _top).topName : '전체';
                         final label = widget.levels[_tab].$1;
                         final groups = {...?list?.map((v) => v.top)};
-                        bool shut(String g) => _unv ? !_open.contains(g) : _folded.contains(g);
+                        bool shut(String g) => _closedByDefault ? !_open.contains(g) : _folded.contains(g);
+                        final scope = _top == null ? '$label ' : '$name $label ';
+                        final bold = TextStyle(fontWeight: FontWeight.w700, color: AppColors.ink);
+                        final seenHere = _every ? (list?.where((v) => _seen.contains(v.code)).length ?? 0) : 0;
                         final allFolded = groups.isNotEmpty && groups.every(shut);
                         return Padding(
                           padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
@@ -2871,9 +3005,29 @@ class _VisitSheetState extends State<_VisitSheet> {
                               Expanded(
                                 child: Text.rich(
                                   key: const Key('visit-summary'),
-                                  _unv
+                                  filter.isNotEmpty
                                       ? TextSpan(
-                                          text: _top == null ? '$label ' : '$name $label ',
+                                          children: [
+                                            TextSpan(text: '${commas(n)}곳', style: bold),
+                                            const TextSpan(text: ' 찾음'),
+                                          ],
+                                        )
+                                      : _favOnly
+                                      ? TextSpan(
+                                          text: '즐겨찾기 ',
+                                          children: [TextSpan(text: '${commas(n)}곳', style: bold)],
+                                        )
+                                      : _every
+                                      ? TextSpan(
+                                          text: total > 0 ? '$scope${commas(total)}곳 중 ' : scope,
+                                          children: [
+                                            TextSpan(text: '${commas(seenHere)}곳', style: bold),
+                                            const TextSpan(text: ' 방문'),
+                                          ],
+                                        )
+                                      : _unv
+                                      ? TextSpan(
+                                          text: scope,
                                           children: [
                                             TextSpan(
                                               text: '${commas(n)}곳',
@@ -2889,26 +3043,12 @@ class _VisitSheetState extends State<_VisitSheet> {
                                               text: '${commas(n)}곳',
                                               style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.ink),
                                             ),
-                                            TextSpan(text: total > 0 ? ' 방문 ${percent(n, total)}' : ' 방문'),
+                                            TextSpan(text: total > 0 ? ' 방문 ${percent(n, total)}'.trimRight() : ' 방문'),
                                           ],
                                         ),
                                   style: TextStyle(fontSize: 14.5, color: AppColors.muted),
                                 ),
                               ),
-                              if (_unv)
-                                OutlinedButton.icon(
-                                  key: const Key('fav-only'),
-                                  onPressed: () => setState(() => _favOnly = !_favOnly),
-                                  icon: Icon(_favOnly ? Icons.star : Icons.star_border, size: 18),
-                                  label: const Text('즐겨찾기만'),
-                                  style: OutlinedButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                    foregroundColor: _favOnly ? AppColors.onTint : AppColors.tint,
-                                    backgroundColor: _favOnly ? AppColors.tint : null,
-                                    side: BorderSide(color: AppColors.tint),
-                                  ),
-                                ),
                               // 기록이 많아 목록이 길면 시도나 나라 묶음을 한꺼번에 접는다.
                               if (_top == null && groups.length > 1 && filter.isEmpty)
                                 TextButton(
@@ -2916,14 +3056,14 @@ class _VisitSheetState extends State<_VisitSheet> {
                                   onPressed: () => setState(() {
                                     final open = allFolded;
                                     for (final g in groups) {
-                                      if (_unv) {
+                                      if (_closedByDefault) {
                                         open ? _open.add(g) : _open.remove(g);
                                       } else {
                                         open ? _folded.remove(g) : _folded.add(g);
                                       }
                                     }
                                   }),
-                                  child: Text(allFolded ? '모두 펼치기' : '모두 접기'),
+                                  child: Text(allFolded ? '모두 펼치기' : '${widget.topUnit}별로 접기'),
                                 )
                               else
                                 const SizedBox(height: 44),
@@ -2949,8 +3089,8 @@ class _VisitSheetState extends State<_VisitSheet> {
                           _q.trim().isEmpty || _composing
                               ? ''
                               : widget.scope == '국내'
-                              ? '일치하는 곳이 없어요. 해외 지역은 해외 탭에서 찾아요.'
-                              : '일치하는 곳이 없어요.',
+                              ? '국내에서 찾지 못했어요. 해외 지역은 해외 탭에서 찾아요.'
+                              : '해외에서 찾지 못했어요.',
                           style: TextStyle(fontSize: 14.5, color: AppColors.muted, height: 1.5),
                         ),
                         if (_q.trim().isNotEmpty && !_composing)
@@ -2966,21 +3106,7 @@ class _VisitSheetState extends State<_VisitSheet> {
                     ),
                   )
                 else if (list.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
-                    child: Text(
-                      _unv
-                          ? (_favOnly
-                                ? '즐겨찾기한 곳이 없어요.'
-                                : filter.isNotEmpty
-                                ? '이름이 맞는 안 가 본 곳이 없어요.'
-                                : '이 단계는 모두 다녀왔어요.')
-                          : (data?.isEmpty ?? true)
-                          ? '지도에서 다녀온 곳을 골라 보세요.'
-                          : '기록한 ${withSubj(widget.levels[_tab].$1)} 없어요.',
-                      style: TextStyle(fontSize: 14.5, color: AppColors.muted, height: 1.5),
-                    ),
-                  )
+                  _empty(data ?? const [], all ?? const [])
                 else
                   Expanded(
                     child: searching
@@ -2999,12 +3125,71 @@ class _VisitSheetState extends State<_VisitSheet> {
     );
   }
 
-  /// 지명은 첫 줄, 상위 주소는 그 아래, 오른쪽에는 한 가지 정보만.
+  /// 목록이 비었을 때: 까닭마다 다른 한 줄과, 거르기를 바로 푸는 버튼.
+  Widget _empty(List<_Visit> data, List<_Visit> inScope) {
+    final label = widget.levels[_tab].$1;
+    final topName = _top == null ? null : data.where((v) => v.top == _top).firstOrNull?.topName;
+    String text;
+    String? action;
+    VoidCallback? onAction;
+    if (_norm(_q.trim()).isNotEmpty) {
+      text = _unv
+          ? '안 가 본 곳에서 찾지 못했어요.'
+          : _every
+          ? '찾지 못했어요.'
+          : '다녀온 곳에서 찾지 못했어요.';
+      if (!_every) {
+        action = '전체에서 찾기';
+        onAction = () => setState(() => _mode = 0);
+      }
+    } else if (_favOnly) {
+      final anyFav = _prefs.favorites.any((k) => k.startsWith(widget.scope == '국내' ? 'korea:' : 'world:'));
+      text = !anyFav ? '즐겨찾기가 비어 있어요.' : '${topName ?? label} 즐겨찾기가 없어요.';
+      if (anyFav && _top != null) {
+        action = '모든 ${widget.topUnit} 보기';
+        onAction = () => setState(() => _top = null);
+      } else if (anyFav) {
+        action = '즐겨찾기 끄기';
+        onAction = () => setState(() => _favOnly = false);
+      }
+    } else if (_unv) {
+      text = '${topName == null ? '' : '$topName '}$label 모두 다녀왔어요.';
+    } else if (data.isEmpty) {
+      text = '다녀온 곳이 아직 없어요.';
+    } else {
+      text = '기록한 ${withSubj(label)} 없어요.';
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(text, style: TextStyle(fontSize: 15, color: AppColors.muted, height: 1.5)),
+          if (action != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: OutlinedButton(
+                key: const Key('empty-action'),
+                onPressed: onAction,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.tint,
+                  side: BorderSide(color: AppColors.tint),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: Text(action),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 지명은 첫 줄, 상위 주소는 그 아래, 오른쪽에는 한 가지 정보만(길면 셋째 줄로). 별은 늘 오른쪽 끝.
   Widget _row(_Visit v, String sub, {String status = ''}) => InkWell(
     onTap: () => Navigator.pop(context, v.code),
     child: Container(
       constraints: const BoxConstraints(minHeight: 56),
-      padding: EdgeInsets.fromLTRB(20, 10, _unv ? 4 : 16, 10),
+      padding: const EdgeInsets.fromLTRB(20, 10, 4, 10),
       alignment: Alignment.centerLeft,
       child: Row(
         children: [
@@ -3020,38 +3205,42 @@ class _VisitSheetState extends State<_VisitSheet> {
                 if (sub.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      sub,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 14, color: AppColors.muted, height: 1.35),
-                    ),
+                    child: Text(sub, style: TextStyle(fontSize: 14, color: AppColors.muted, height: 1.35)),
+                  ),
+                if (_long(status))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(status, style: TextStyle(fontSize: 14, color: AppColors.tint, height: 1.35)),
                   ),
               ],
             ),
           ),
-          if (status.isNotEmpty)
+          if (status.isNotEmpty && !_long(status))
             Padding(
               padding: const EdgeInsets.only(left: 12),
               child: Text(status, style: TextStyle(fontSize: 14, color: AppColors.muted)),
             ),
-          // 안 가 본 곳: 별을 누르면 즐겨찾기(목록 맨 위로 모인다).
-          if (_unv)
-            IconButton(
-              tooltip: _isFav(v) ? '즐겨찾기 빼기' : '즐겨찾기',
-              onPressed: () async {
-                await _prefs.toggleFavorite(_favKey(v));
-                if (mounted) setState(() {});
-              },
-              icon: Icon(
-                _isFav(v) ? Icons.star : Icons.star_border,
-                color: _isFav(v) ? AppColors.tint : AppColors.muted,
-              ),
-            ),
+          // 별을 누르면 즐겨찾기만 바뀐다(방문 기록은 그대로). 전체와 안 가 본 곳에서는 맨 위로 모인다.
+          IconButton(
+            tooltip: _isFav(v) ? '즐겨찾기 해제' : '즐겨찾기 추가',
+            onPressed: () async {
+              final was = _isFav(v);
+              await _prefs.toggleFavorite(_favKey(v));
+              if (!mounted) return;
+              setState(() => was && _favOnly ? _unstarred.add(v.code) : _unstarred.remove(v.code));
+            },
+            icon: Icon(_isFav(v) ? Icons.star : Icons.star_border, color: _isFav(v) ? AppColors.tint : AppColors.muted),
+          ),
         ],
       ),
     ),
   );
+
+  /// 전체 목록에서는 다녀온 곳에 '방문'(또는 리 1/12 같은 상태)을 붙여 안 가 본 곳과 구별한다.
+  String _statusOf(_Visit v) => _every && _seen.contains(v.code) && v.status.isEmpty ? '방문' : v.status;
+
+  /// 오른쪽에 두기엔 긴 상태(글자가 크면 더 짧아도)는 셋째 줄로 내린다.
+  bool _long(String status) => status.isNotEmpty && status.length * MediaQuery.textScalerOf(context).scale(1) > 10;
 
   Widget _flat(List<_Visit> list) => ListView.separated(
     shrinkWrap: true,
@@ -3066,11 +3255,13 @@ class _VisitSheetState extends State<_VisitSheet> {
   /// 묶음 줄: 이름, 오른쪽에 'N곳 중 k곳 x%'(안 가 본 곳은 'm곳 남음'). 누르면 접고 편다.
   /// 접힌 다녀온 곳 묶음은 아래에 다녀온 곳 이름 몇 개를 옅게 남긴다.
   Widget _groupHeader(String top, String name, List<_Visit> rows, int total, bool shut) {
-    final n = rows.length;
-    final right = _unv
-        ? (total > n ? '${commas(n)}곳 남음  방문 ${percent(total - n, total)}' : '${commas(n)}곳 남음')
-        : (total > 0 ? '${commas(total)}곳 중 ${commas(n)}곳  ${percent(n, total)}' : '${commas(n)}곳');
-    final preview = !_unv && shut
+    final n = _every ? rows.where((v) => _seen.contains(v.code)).length : rows.length;
+    final right = _favOnly || (_every && n == 0)
+        ? '${commas(_favOnly ? rows.length : total)}곳'
+        : _unv
+        ? (total > n ? '${commas(n)}곳 남음  방문 ${percent(total - n, total)}'.trimRight() : '${commas(n)}곳 남음')
+        : (total > 0 ? '${commas(total)}곳 중 ${commas(n)}곳  ${percent(n, total)}'.trimRight() : '${commas(n)}곳');
+    final preview = _mode == 1 && shut
         ? (n <= 3
               ? rows.map((v) => v.name).join(', ')
               : '${rows.take(2).map((v) => v.name).join(', ')} 외 ${commas(n - 2)}곳')
@@ -3082,7 +3273,7 @@ class _VisitSheetState extends State<_VisitSheet> {
       child: InkWell(
         key: Key('group-$top'),
         onTap: () => setState(() {
-          if (_unv) {
+          if (_closedByDefault) {
             _open.contains(top) ? _open.remove(top) : _open.add(top);
           } else {
             _folded.contains(top) ? _folded.remove(top) : _folded.add(top);
@@ -3118,9 +3309,9 @@ class _VisitSheetState extends State<_VisitSheet> {
   /// 시도나 나라 이름 아래로 묶는다(한 곳만 골랐으면 묶음 줄은 없다). 줄이 많아도 보이는 만큼만 그린다.
   Widget _grouped(List<_Visit> list, Map<String, List<int>> totals) {
     final entries = <Widget Function()>[];
-    final filtering = _unv && _norm(_q.trim()).isNotEmpty;
-    // 즐겨찾기는 묶음과 상관없이 맨 위에 펼쳐 둔다.
-    final favs = _unv ? list.where(_isFav).toList() : const <_Visit>[];
+    final filtering = _norm(_q.trim()).isNotEmpty;
+    // 전체와 안 가 본 곳에서 즐겨찾기는 묶음과 상관없이 맨 위에 펼쳐 둔다.
+    final favs = _closedByDefault ? list.where(_isFav).toList() : const <_Visit>[];
     if (favs.isNotEmpty && !_favOnly) {
       entries.add(
         () => Container(
@@ -3133,7 +3324,7 @@ class _VisitSheetState extends State<_VisitSheet> {
         ),
       );
       for (final v in favs) {
-        entries.add(() => _row(v, v.parent));
+        entries.add(() => _row(v, v.parent, status: _statusOf(v)));
       }
     }
     final rest = favs.isEmpty || _favOnly ? list : list.where((v) => !_isFav(v)).toList();
@@ -3146,7 +3337,8 @@ class _VisitSheetState extends State<_VisitSheet> {
       // 나라 탭처럼 묶음과 줄이 같은 곳이면 묶음 줄을 따로 두지 않는다(일본 아래 다시 일본).
       final header = _top == null && !(rows.length == 1 && first.code == top);
       final total = (totals[top]?.length ?? 0) > _level ? totals[top]![_level] : 0;
-      final shut = header && !filtering && (_unv ? !_open.contains(top) : _folded.contains(top));
+      // 이름으로 거르는 중에는 접힌 묶음도 잠시 펼쳐 보인다(거르기를 지우면 원래대로).
+      final shut = header && !filtering && (_closedByDefault ? !_open.contains(top) : _folded.contains(top));
       if (header) {
         entries.add(() => _groupHeader(top, first.topName, rows, total, shut));
       }
@@ -3162,10 +3354,10 @@ class _VisitSheetState extends State<_VisitSheet> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Divider(indent: 20),
-                    _row(v, sub, status: v.status),
+                    _row(v, sub, status: _statusOf(v)),
                   ],
                 )
-              : _row(v, sub, status: v.status),
+              : _row(v, sub, status: _statusOf(v)),
         );
       }
     }

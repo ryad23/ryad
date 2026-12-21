@@ -86,6 +86,7 @@ class MapPainter extends CustomPainter {
     this.groups,
     this.detailOf,
     this.selected,
+    this.selectedNote,
     this.textScale = 1,
     this.fontFamily,
     this.groupLabelZoom = 2.2,
@@ -121,6 +122,9 @@ class MapPainter extends CustomPainter {
   final RegionMap? Function(String code)? detailOf;
   final ValueListenable<double> zoom;
   final RegionShape? selected;
+
+  /// 고른 곳 이름표 뒤에 붙일 짧은 수(일부만 다녀온 곳의 '2/17').
+  final String? selectedNote;
   final double textScale;
   final String? fontFamily;
 
@@ -446,7 +450,8 @@ class MapPainter extends CustomPainter {
     if (!force && (loose ? side < size * textScale * 2 : room * 4.2 < size * textScale * 2)) return false;
     // 고른 곳 이름은 짙은 이름표에 밝은 글자로 써서 어떤 색 위에서도 바로 보이게 한다.
     final boxed = force;
-    final (fg, halo) = _text(r.name, size * textScale, weight, boxed ? 3 : kind);
+    final note = boxed && selectedNote != null && r.code == selected?.code ? '  $selectedNote' : '';
+    final (fg, halo) = _text('${r.name}$note', size * textScale, weight, boxed ? 3 : kind);
     final w = fg.width, h = fg.height;
     // 이름 위치 둘레 여유(room)가 글자보다 충분히 커야 이름을 쓴다.
     if (!force && !loose && (room * 4.2 < w || room * 2 < h)) return false;
