@@ -140,7 +140,9 @@ class ColoringMapPage extends StatefulWidget {
 
 typedef _Touched = ({Set<String> sido, Set<String> sgg, Map<String, int> riPerEmd, Set<String> complete});
 
-class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProviderStateMixin implements TourPage {
+class _ColoringMapPageState extends State<ColoringMapPage>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver
+    implements TourPage {
   final _transform = TransformationController();
   final _viewerKey = GlobalKey();
   final _shotKey = GlobalKey();
@@ -174,17 +176,23 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   bool _placed = false;
   late final _fly = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
   Matrix4Tween? _flyTween;
+  bool _byFly = false;
+  final _panelKey = GlobalKey();
 
   MapPrefs get _prefs => widget.prefs ?? MapPrefs.current;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _transform.addListener(_onTransform);
     _loadNames();
     _fly.addListener(() {
       final t = _flyTween;
-      if (t != null) _transform.value = t.evaluate(CurvedAnimation(parent: _fly, curve: Curves.easeInOutCubic));
+      if (t == null) return;
+      _byFly = true;
+      _transform.value = t.transform(Curves.easeInOutCubic.transform(_fly.value));
+      _byFly = false;
     });
     _photos = widget.photos;
     if (_photos == null) {
@@ -231,6 +239,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     BackGuard.unregister(widget.scope.index, _onBack);
     _prefs.removeListener(_onPrefs);
     Tour.instance.removeListener(_onTour);
@@ -240,6 +249,30 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     _zoom.dispose();
     _view.dispose();
     super.dispose();
+  }
+
+  /// 휴대폰 메모리가 모자라면 화면 밖 안쪽 지도와 큰 사진을 내려놓는다. 다시 보면 자산에서 읽는다.
+  @override
+  void didHaveMemoryPressure() {
+    final sel = _selected?.code;
+    final dirs = widget.layers.map((l) => l.detailAssetDir).whereType<String>().toSet();
+    bool drop(String asset) {
+      final dir = dirs.where((d) => asset.startsWith('$d/')).firstOrNull;
+      if (dir == null) return false;
+      final code = asset.substring(dir.length + 1, asset.length - '.json'.length);
+      if (sel != null && (_maps[asset]?.byCode(sel) != null || sel == code)) return false;
+      final r = _shapeOf(code);
+      return r == null || !_shown(r.bounds);
+    }
+
+    final gone = _maps.keys.where(drop).toSet();
+    _maps.removeWhere((a, _) => gone.contains(a));
+    for (final a in gone) {
+      _detailPending.remove(a.split('/').last.replaceAll('.json', ''));
+    }
+    RegionMap.evict((a) => dirs.any((d) => a.startsWith('$d/')) && !_maps.containsKey(a));
+    _photos?.trimMemory();
+    MapPainter.trimMemory();
   }
 
   void _onTour() {
@@ -313,6 +346,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   }
 
   final _detailPending = <String, DateTime>{};
+  int _reading = 0;
+  int _unpainted = 0;
 
   /// 그릴 때 필요해진 안쪽 지도를 따로 읽는다(그리는 중에 화면을 바꾸지 않게).
   /// 읽기가 끝나지 않으면 잠시 뒤 다시 요청할 수 있다.
@@ -321,11 +356,16 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     final last = _detailPending[code];
     if (last != null && now.difference(last) < const Duration(seconds: 2)) return;
     _detailPending[code] = now;
-    RegionMap.loadAsset(_detailAsset(code))
-        .then((m) {
-          if (mounted) setState(() => _maps[_detailAsset(code)] = m);
-        })
-        .catchError((Object _) {});
+    final asset = _detailAsset(code);
+    _reading++;
+    RegionMap.loadAsset(asset)
+        .then((m) => _maps[asset] = m)
+        .then<void>((_) {}, onError: (Object _) {})
+        .whenComplete(() {
+          _reading--;
+          // 수백 곳을 한꺼번에 읽을 때 하나마다 지도를 다시 그리지 않고 묶어서 그린다.
+          if (mounted && (_reading == 0 || ++_unpainted >= 24)) setState(() => _unpainted = 0);
+        });
   }
 
   Future<RegionMap?> _ensureDetail(String code) async {
@@ -478,9 +518,20 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     return complete;
   }
 
+  /// 화면에서 크게 보이는 곳인지(사진을 큰 것으로 쓸지). 작게 보이는 곳은 작은 사진이면 충분하다.
+  bool _looksLarge(String code) {
+    final size = _viewSize, map = _map;
+    if (size == null || map == null || !(_photos?.hasPhoto(_key(code)) ?? false)) return false;
+    final r = _shapeOf(code);
+    if (r == null || !_shown(r.bounds)) return false;
+    return r.bounds.longestSide * MapFit(size, map.size).scale * _zoom.value > 110;
+  }
+
   RegionFill _fill(String code, _Touched t) {
     final key = _key(code);
-    final ui.Image? photo = _prefs.showPhotos && !_shareNoPhotos ? _photos?.imageFor(key) : null;
+    final ui.Image? photo = _prefs.showPhotos && !_shareNoPhotos
+        ? _photos?.imageFor(key, large: _looksLarge(code))
+        : null;
     double amount = 0;
     var colorKey = key;
     // 위 단계(나라, 오사카부, 시군구)를 칠했으면 안쪽은 그 색으로 보인다. 방문 수에는 넣지 않는다.
@@ -612,7 +663,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   Future<void> _loadNames() async {
     final asset = 'assets/maps/search_${widget.scope.name}.json';
     try {
-      final rows = _index[asset] ??= (jsonDecode(await rootBundle.loadString(asset)) as List).cast<List<dynamic>>();
+      final rows = await _loadIndex(asset);
       for (final r in rows) {
         _names[r[0] as String] = r[1] as String;
       }
@@ -651,6 +702,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     // 누르면 고르기만 하고, 고른 곳을 다시 누르면 풀린다. 칠하기와 사진 넣기는 아래 판의 버튼으로 한다.
     final again = _selected?.code == region.code;
     setState(() => _selected = again ? null : region);
+    if (!again) _uncover(region.code);
   }
 
   Future<void> _pickPhoto(RegionShape r) async {
@@ -694,7 +746,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     // 지금 안 그린 단계(읍면동 등)는 이름 대신 코드가 나오므로 찾기 색인에서 이름을 찾아 쓴다.
     if (kept.any((n) => RegExp(r'^[HL]?[0-9]').hasMatch(n) || n.contains('-'))) {
       final asset = 'assets/maps/search_${widget.scope.name}.json';
-      final rows = _index[asset] ??= (jsonDecode(await rootBundle.loadString(asset)) as List).cast<List<dynamic>>();
+      final rows = await _loadIndex(asset);
       final names = {for (final row in rows) row[0] as String: row[1] as String};
       kept = [for (final n in kept) names[n] ?? n]..sort();
     }
@@ -814,6 +866,8 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   }
 
   void _onTransform() {
+    // 옮겨 가는 중에 손으로 움직이거나 확대하면 손을 따른다(움직임이 손과 다투지 않게).
+    if (!_byFly && !_clamping && _fly.isAnimating) _fly.stop();
     _zoom.value = _transform.value.getMaxScaleOnAxis();
     _updateView();
     final size = _viewSize, map = _map;
@@ -868,6 +922,19 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
     return Matrix4.identity()
       ..translateByDouble(t.dx, t.dy, 0, 1)
       ..scaleByDouble(z, z, 1, 1);
+  }
+
+  /// 고른 곳이 아래 판에 가리면 가린 만큼만 지도를 위로 민다(배율은 그대로).
+  void _uncover(String code) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final size = _viewSize, map = _map, sel = _selected;
+      final panel = _panelKey.currentContext?.size?.height;
+      if (!mounted || size == null || map == null || panel == null || sel == null || sel.code != code) return;
+      final m = _transform.value;
+      final y = MapFit(size, map.size).toLocal(sel.label).dy * m.getMaxScaleOnAxis() + m.storage[13];
+      final over = y - (size.height - panel - 36);
+      if (over > 0) _flyTo(m.clone()..storage[13] -= over);
+    });
   }
 
   void _flyTo(Matrix4 target) {
@@ -1091,7 +1158,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
   Future<List<_Visit>> _allRegions() => _allCache ??= () async {
     await _visits(); // 단계 구분에 쓰는 묶음 목록을 읽어 둔다
     final asset = 'assets/maps/search_${widget.scope.name}.json';
-    final rows = _index[asset] ??= (jsonDecode(await rootBundle.loadString(asset)) as List).cast<List<dynamic>>();
+    final rows = await _loadIndex(asset);
     final korea = widget.scope == RegionScope.korea;
     if (!korea && _worldCodes == null) await (_totalsCache ??= _tops());
     final valid = korea ? null : _worldCodes;
@@ -1170,13 +1237,17 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
 
   static final _index = <String, List<List<dynamic>>>{};
 
+  /// 찾기 색인. 한 번만 읽고 원문 글자는 남기지 않는다.
+  static Future<List<List<dynamic>>> _loadIndex(String asset) async =>
+      _index[asset] ??= (jsonDecode(await rootBundle.loadString(asset, cache: false)) as List).cast<List<dynamic>>();
+
   /// 이름으로 지역 찾기. 안 간 곳도 모두 나온다.
   Future<List<_Visit>> _search(String q) async {
     q = q.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (q.isEmpty) return const [];
     final ql = q.toLowerCase();
     final asset = 'assets/maps/search_${widget.scope.name}.json';
-    final rows = _index[asset] ??= (jsonDecode(await rootBundle.loadString(asset)) as List).cast<List<dynamic>>();
+    final rows = await _loadIndex(asset);
     final hits = <(int, _Visit)>[];
     for (final r in rows) {
       final name = r[1] as String, parent = r[2] as String;
@@ -1396,10 +1467,13 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
           final n = _ri?.risOf(v.code).length ?? 0;
           v.status = n > 0 && k >= n ? '리 ${commas(n)}곳 모두' : (n > 0 ? '리 $k/$n' : '리 $k곳');
         } else if (widget.scope == RegionScope.korea) {
-          v.status = '읍면동 ${commas(k)}곳';
+          // 읍면동 수는 안쪽 기록 수가 아니라 서로 다른 읍면동 수(한 읍면의 리 두 곳은 1곳).
+          final emds = {for (final c in v.viaCodes) c.startsWith('L') ? (_ri?.emdOf(c) ?? c) : c};
+          v.status = '읍면동 ${commas(emds.length)}곳';
         } else {
-          final deeper = v.viaCodes.any((c) => _levelOf(c) >= 2);
-          v.status = '${deeper ? '세부 지역' : '지역'} ${commas(k)}곳';
+          // 세부 기록이 있으면 세부 지역 수만, 없으면 지역 수(같은 현의 현 기록과 시 기록을 둘로 세지 않는다).
+          final deep = v.viaCodes.where((c) => _levelOf(c) >= 2).toSet();
+          v.status = deep.isNotEmpty ? '세부 지역 ${commas(deep.length)}곳' : '지역 ${commas(k)}곳';
         }
       } else if (_photos?.hasPhoto(_key(v.code)) ?? false) {
         v.status = '사진 1장';
@@ -1481,7 +1555,10 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                     ? '$area${_l.unit} ${commas(total)}곳 중 ${commas(count)}곳 방문 ${percent(count, total)}'.trimRight()
                     : '$area방문 ${_l.unit} ${commas(count)}곳';
                 // 기록이 바뀌면 단계별 방문 수(머리글 세 줄)를 다시 센다.
-                final sig = '${widget.store.visitedKeys.length}|${_photos?.keys.length}|${_ri != null}';
+                // 개수가 같아도 곳이 바뀌면(리 하나를 빼고 다른 리를 넣기) 다시 센다.
+                final sig =
+                    '${Object.hashAllUnordered(widget.store.visitedKeys)}|'
+                    '${Object.hashAllUnordered(_photos?.keys ?? const <String>{})}|${_ri != null}';
                 if (sig != _summarySig) {
                   _summarySig = sig;
                   scheduleMicrotask(_refreshSummary);
@@ -1603,6 +1680,7 @@ class _ColoringMapPageState extends State<ColoringMapPage> with SingleTickerProv
                               left: 0,
                               right: 0,
                               bottom: 0,
+                              key: _panelKey,
                               child: _DragToClose(
                                 key: ValueKey('drag-${sel.code}'),
                                 onClose: () => setState(() => _selected = null),
@@ -1949,8 +2027,8 @@ class _SummaryLines extends StatelessWidget {
   }
 }
 
-/// 여러 칸 중 하나를 고르는 전환 버튼. 연한 청록 틀 안에 칸을 두고, 고른 칸은 청록으로 채운다.
-/// 고르지 않은 칸도 아이콘과 진한 글자로 눌러 바꿀 수 있는 버튼임이 보이게 한다.
+/// 여러 칸 중 하나를 고르는 전환 버튼. 한 테두리를 선으로 나누고, 고른 칸은 끝까지 청록으로 채운다.
+/// 고르지 않은 칸도 진한 글자로 눌러 바꿀 수 있는 버튼임이 보이게 한다.
 class _ModeSwitch extends StatelessWidget {
   const _ModeSwitch({
     required this.labels,
@@ -1970,14 +2048,13 @@ class _ModeSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final track = Color.alphaBlend(AppColors.tint.withValues(alpha: 0.10), AppColors.card);
+    final edge = BorderSide(color: AppColors.tint);
     Widget cell(int i) => Semantics(
       selected: i == selected,
       button: true,
       child: Material(
-        color: i == selected ? AppColors.tint : Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
-        clipBehavior: Clip.antiAlias,
+        color: i == selected ? AppColors.tint : AppColors.card,
+        shape: i == 0 ? null : Border(left: edge),
         child: InkWell(
           key: keys[i],
           onTap: () => onSelect(i),
@@ -1990,8 +2067,8 @@ class _ModeSwitch extends StatelessWidget {
                 labels[i],
                 maxLines: 1,
                 style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 15.5,
+                  fontWeight: i == selected ? FontWeight.w700 : FontWeight.w600,
                   color: i == selected ? AppColors.onTint : AppColors.ink,
                 ),
               ),
@@ -2000,17 +2077,16 @@ class _ModeSwitch extends StatelessWidget {
         ),
       ),
     );
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: track,
-        border: Border.all(color: AppColors.tint.withValues(alpha: 0.55)),
-        borderRadius: BorderRadius.circular(9),
-      ),
-      child: Row(
-        mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-        children: [for (var i = 0; i < labels.length; i++) expand ? Expanded(child: cell(i)) : cell(i)],
+    return Material(
+      color: AppColors.card,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(side: edge, borderRadius: BorderRadius.circular(6)),
+      child: SizedBox(
+        height: 44,
+        child: Row(
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          children: [for (var i = 0; i < labels.length; i++) expand ? Expanded(child: cell(i)) : cell(i)],
+        ),
       ),
     );
   }
@@ -2043,12 +2119,18 @@ class _Tabs extends StatelessWidget {
                   decoration: BoxDecoration(
                     border: Border(bottom: BorderSide(color: i == selected ? accent : Colors.transparent, width: 3)),
                   ),
-                  child: Text(
-                    labels[i],
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: i == selected ? FontWeight.w700 : FontWeight.w500,
-                      color: i == selected ? AppColors.ink : AppColors.muted,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  // 글자를 크게 해도 '읍면동 3,557'이 두 줄로 꺾여 잘리지 않게 한 줄에 맞춘다.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      labels[i],
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: i == selected ? FontWeight.w700 : FontWeight.w500,
+                        color: i == selected ? AppColors.ink : AppColors.muted,
+                      ),
                     ),
                   ),
                 ),
@@ -2195,7 +2277,10 @@ class _RegionCard extends StatelessWidget {
               margin: const EdgeInsets.only(top: 6),
               width: 36,
               height: 4,
-              decoration: BoxDecoration(color: AppColors.line, borderRadius: BorderRadius.circular(2)),
+              decoration: BoxDecoration(
+                color: AppColors.muted.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
           ),
           Padding(
@@ -2243,11 +2328,12 @@ class _RegionCard extends StatelessWidget {
                                 if (path.isNotEmpty)
                                   TextSpan(
                                     text: '  $path',
-                                    style: TextStyle(fontSize: 13, color: AppColors.muted),
+                                    style: TextStyle(fontSize: 14, color: AppColors.muted),
                                   ),
                               ],
                             ),
-                            maxLines: 1,
+                            // 긴 주소(전남광주통합특별시 순천시)도 잘리지 않게.
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 2),
@@ -2267,7 +2353,7 @@ class _RegionCard extends StatelessWidget {
                               Flexible(
                                 child: Text(
                                   status,
-                                  style: TextStyle(fontSize: 13.5, color: AppColors.ink),
+                                  style: TextStyle(fontSize: 14.5, color: AppColors.ink),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -2279,7 +2365,7 @@ class _RegionCard extends StatelessWidget {
                               child: Text(
                                 names!,
                                 key: const Key('visited-names'),
-                                style: TextStyle(fontSize: 13.5, color: AppColors.muted),
+                                style: TextStyle(fontSize: 14, color: AppColors.muted),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -2295,8 +2381,7 @@ class _RegionCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 10),
-                // 이 지역만 다른 색으로: 누르면 그 색으로 칠한다.
-
+                // 이 지역만 다른 색으로: 누르면 그 색으로 칠한다. 첫 점이 제목, 버튼과 왼쪽 줄이 맞는다.
                 Row(
                   key: const Key('region-colors'),
                   children: [
@@ -2310,31 +2395,49 @@ class _RegionCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 10),
-                // 버튼이 화면 밖으로 숨지 않게, 넘치면 다음 줄로 내린다.
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    // 칠하기가 있던 첫 자리에 기록 삭제가 오지 않게, 삭제는 늘 맨 끝에 두고 확인을 받는다.
-                    if (!visited)
-                      _Chip(key: const Key('paint-button'), label: paintLabel, onTap: onColor, filled: true),
-                    if (canPhoto)
-                      _Chip(key: const Key('photo-button'), label: hasPhoto ? '사진 바꾸기' : '사진 추가', onTap: onPhoto),
-                    if (hasPhoto) _Chip(label: '사진 삭제', onTap: onRemovePhoto),
-                    if (subLabel != null) _Chip(key: const Key('sub-regions'), label: subLabel!, onTap: onSub),
-                    if (riLabel != null) _Chip(label: riLabel!, onTap: onRi),
-                    if (backLabel != null) _Chip(label: backLabel!, onTap: onBack),
-                  ],
-                ),
-                // 삭제는 다른 버튼과 섞이지 않게 맨 끝 줄 오른쪽에 따로 둔다(누르면 확인창).
-                if (visited)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: _Chip(label: '기록 삭제', onTap: onClear, danger: true),
-                    ),
+                // 이 지역에 할 일은 버튼으로 한 줄에. 삭제는 테두리 없는 붉은 글자로 오른쪽 끝에 떼어 둔다(누르면 확인창).
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    runSpacing: 8,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (!visited)
+                            _Chip(key: const Key('paint-button'), label: paintLabel, onTap: onColor, filled: true),
+                          if (canPhoto)
+                            _Chip(key: const Key('photo-button'), label: hasPhoto ? '사진 바꾸기' : '사진 추가', onTap: onPhoto),
+                          if (hasPhoto) _Chip(label: '사진 삭제', onTap: onRemovePhoto),
+                        ],
+                      ),
+                      if (visited)
+                        TextButton(
+                          onPressed: onClear,
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.danger,
+                            minimumSize: const Size(44, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                            textStyle: const TextStyle(
+                              fontFamily: 'Pretendard',
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          child: const Text('기록 삭제'),
+                        ),
+                    ],
                   ),
+                ),
+                // 다른 단계로 옮겨 가는 길은 버튼이 아니라 목록 줄로 나눈다.
+                if (subLabel != null || riLabel != null || backLabel != null) const SizedBox(height: 12),
+                if (subLabel != null) _LinkRow(key: const Key('sub-regions'), label: subLabel!, onTap: onSub),
+                if (riLabel != null) _LinkRow(label: riLabel!, onTap: onRi),
+                if (backLabel != null) _LinkRow(label: backLabel!, onTap: onBack),
                 if (detailed != null) ...[
                   const SizedBox(height: 6),
                   MergeSemantics(
@@ -2361,7 +2464,7 @@ class _RegionCard extends StatelessWidget {
                                 padding: const EdgeInsets.only(right: 12),
                                 child: Text(
                                   detailHint,
-                                  style: TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.4),
+                                  style: TextStyle(fontSize: 14, color: AppColors.muted, height: 1.4),
                                 ),
                               ),
                           ],
@@ -2379,7 +2482,7 @@ class _RegionCard extends StatelessWidget {
   }
 }
 
-/// 지역 색 고르기 점. 누르는 자리는 44px, 보이는 점은 26px.
+/// 지역 색 고르기 점. 누르는 자리는 48x40, 보이는 점은 30px(왼쪽 맞춤).
 class _ColorDot extends StatelessWidget {
   const _ColorDot({required this.color, required this.name, required this.selected, required this.onTap});
 
@@ -2399,18 +2502,19 @@ class _ColorDot extends StatelessWidget {
         onTap: onTap,
         radius: 22,
         child: SizedBox(
-          width: 44,
-          height: 36,
-          child: Center(
+          width: 48,
+          height: 40,
+          child: Align(
+            alignment: Alignment.centerLeft,
             child: Container(
-              width: 26,
-              height: 26,
+              width: 30,
+              height: 30,
               decoration: BoxDecoration(
                 color: color,
                 shape: BoxShape.circle,
                 border: Border.all(color: selected ? AppColors.ink : Colors.transparent, width: 2),
               ),
-              child: selected ? const Icon(Icons.check, color: Colors.white, size: 15) : null,
+              child: selected ? const Icon(Icons.check, color: Colors.white, size: 17) : null,
             ),
           ),
         ),
@@ -2421,11 +2525,10 @@ class _ColorDot extends StatelessWidget {
 
 /// 선택한 지역에 할 일. 높이 44, 모서리는 덜 둥글게.
 class _Chip extends StatelessWidget {
-  const _Chip({super.key, required this.label, required this.onTap, this.filled = false, this.danger = false});
+  const _Chip({super.key, required this.label, required this.onTap, this.filled = false});
 
   final String label;
   final VoidCallback onTap;
-  final bool danger;
   final bool filled;
 
   @override
@@ -2455,9 +2558,9 @@ class _Chip extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 15,
                   fontWeight: FontWeight.w600,
-                  color: filled ? AppColors.onTint : (danger ? AppColors.danger : AppColors.ink),
+                  color: filled ? AppColors.onTint : AppColors.ink,
                 ),
               ),
             ),
@@ -2466,6 +2569,34 @@ class _Chip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 판 아래쪽, 다른 단계로 옮겨 가는 줄.
+class _LinkRow extends StatelessWidget {
+  const _LinkRow({super.key, required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: Container(
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: const EdgeInsets.fromLTRB(0, 8, 10, 8),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.line)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+          ),
+          Icon(Icons.chevron_right, size: 22, color: AppColors.muted),
+        ],
+      ),
+    ),
+  );
 }
 
 /// 읍면 안의 리 고르기. 고른 것은 저장을 눌러야 한꺼번에 남는다.
@@ -2618,7 +2749,7 @@ class _RiSheetState extends State<_RiSheet> {
                         if (found)
                           Padding(
                             padding: const EdgeInsets.only(left: 10),
-                            child: Text('검색 결과', style: TextStyle(fontSize: 13, color: AppColors.tint)),
+                            child: Text('검색 결과', style: TextStyle(fontSize: 14, color: AppColors.tint)),
                           ),
                       ],
                     ),
@@ -2931,6 +3062,14 @@ class _VisitSheetState extends State<_VisitSheet> {
                       onSelect: (i) => setState(() => _mode = i),
                     ),
                   ),
+                  _Tabs(
+                    labels: [
+                      for (final (label, lv) in widget.levels)
+                        all == null ? label : '$label ${commas(all.where((v) => v.level == lv).length)}',
+                    ],
+                    selected: _tab,
+                    onSelect: (i) => setState(() => _tab = i),
+                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
                     child: Row(
@@ -2973,14 +3112,6 @@ class _VisitSheetState extends State<_VisitSheet> {
                         ),
                       ],
                     ),
-                  ),
-                  _Tabs(
-                    labels: [
-                      for (final (label, lv) in widget.levels)
-                        all == null ? label : '$label ${commas(all.where((v) => v.level == lv).length)}',
-                    ],
-                    selected: _tab,
-                    onSelect: (i) => setState(() => _tab = i),
                   ),
                   if (data != null && (data.isNotEmpty || _unv))
                     FutureBuilder<Map<String, List<int>>>(
@@ -3266,7 +3397,7 @@ class _VisitSheetState extends State<_VisitSheet> {
               ? rows.map((v) => v.name).join(', ')
               : '${rows.take(2).map((v) => v.name).join(', ')} 외 ${commas(n - 2)}곳')
         : '';
-    final muted = TextStyle(fontSize: 13.5, color: AppColors.muted);
+    final muted = TextStyle(fontSize: 14, color: AppColors.muted);
     return Material(
       color: AppColors.paper,
       shape: Border(bottom: BorderSide(color: AppColors.line)),

@@ -24,7 +24,7 @@ class RiIndex {
   static Future<RiIndex> load() async {
     final hit = _cache;
     if (hit != null) return hit;
-    final data = jsonDecode(await rootBundle.loadString(asset)) as Map<String, dynamic>;
+    final data = jsonDecode(await rootBundle.loadString(asset, cache: false)) as Map<String, dynamic>;
     return _cache = RiIndex.fromJson(data);
   }
 

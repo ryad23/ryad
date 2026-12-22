@@ -11,7 +11,7 @@ class CodeMoves {
     final c = _cache;
     if (c != null) return c;
     try {
-      final raw = await rootBundle.loadString('assets/maps/code_moves.json');
+      final raw = await rootBundle.loadString('assets/maps/code_moves.json', cache: false);
       return _cache = (jsonDecode(raw) as Map<String, dynamic>).cast<String, String>();
     } catch (_) {
       return _cache = const {};

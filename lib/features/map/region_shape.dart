@@ -89,14 +89,27 @@ class RegionMap {
   }
 
   static final _cache = <String, RegionMap>{};
+  static final _loading = <String, Future<RegionMap>>{};
 
-  /// 같은 자산은 한 번만 읽는다.
+  /// 같은 자산은 한 번만 읽는다. 읽는 중에 또 부르면 같은 읽기를 함께 기다린다(큰 지도를 두 번 풀지 않게).
   static Future<RegionMap> loadAsset(String asset) async {
     final hit = _cache[asset];
     if (hit != null) return hit;
-    final m = RegionMap.fromJson(jsonDecode(await rootBundle.loadString(asset)) as Map<String, dynamic>);
-    return _cache[asset] = m;
+    return _loading[asset] ??= _read(asset);
   }
+
+  static Future<RegionMap> _read(String asset) async {
+    try {
+      // 푼 지도만 들고 있고 원문 글자는 남기지 않는다(cache: false).
+      final raw = await rootBundle.loadString(asset, cache: false);
+      return _cache[asset] = RegionMap.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } finally {
+      _loading.remove(asset);
+    }
+  }
+
+  /// 메모리가 모자랄 때: [drop]에 맞는 지도를 내려놓는다. 다시 필요하면 자산에서 읽는다.
+  static void evict(bool Function(String asset) drop) => _cache.removeWhere((a, _) => drop(a));
 
   /// 형식: {source, width, height, regions:[{code, name, group?, label:[x,y], room, rings:[[x0,y0,...]]}]}
   factory RegionMap.fromJson(Map<String, dynamic> data) {

@@ -45,7 +45,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
             onPressed: () => Navigator.pop(context, true),
-            child: Text('$label 기록 ${commas(records)}건 삭제'),
+            child: Text(
+              photos > 0
+                  ? '$label 기록 ${commas(records)}건과 사진 ${commas(photos)}장 삭제'
+                  : '$label 기록 ${commas(records)}건 삭제',
+            ),
           ),
         ],
       ),
@@ -151,10 +155,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                  child: Text('새 기록에 쓸 색이에요.', style: TextStyle(fontSize: 13, color: AppColors.muted)),
-                ),
                 const _Section('화면'),
                 for (final (i, label) in const [(0, '휴대폰 설정 따르기'), (1, '밝게'), (2, '어둡게')])
                   _Row(
@@ -257,7 +257,7 @@ class _Section extends StatelessWidget {
       header: true,
       child: Text(
         text,
-        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.muted),
+        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.muted),
       ),
     ),
   );
@@ -303,7 +303,7 @@ class _Row extends StatelessWidget {
                           : AppColors.ink,
                     ),
                   ),
-                  if (subtitle != null) Text(subtitle!, style: TextStyle(fontSize: 13, color: AppColors.muted)),
+                  if (subtitle != null) Text(subtitle!, style: TextStyle(fontSize: 14, color: AppColors.muted)),
                 ],
               ),
             ),
@@ -350,7 +350,7 @@ class _Swatch extends StatelessWidget {
               Text(
                 option.name,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 13.5,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   color: selected ? AppColors.ink : AppColors.muted,
                 ),

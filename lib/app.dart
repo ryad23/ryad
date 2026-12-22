@@ -98,6 +98,9 @@ class _HomeShellState extends State<HomeShell> {
   final _root = GlobalKey();
   final _tour = Tour.instance;
 
+  /// 한 번이라도 연 탭. 안 연 탭은 만들지 않아 켤 때 세계지도까지 읽지 않는다.
+  final _opened = <int>{};
+
   @override
   void initState() {
     super.initState();
@@ -119,6 +122,8 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _onTour() {
+    // 안내는 세 탭을 모두 보여 주므로 미리 만들어 둔다.
+    if (_tour.active && _opened.length < 3) setState(() => _opened.addAll(const [0, 1, 2]));
     if (_tour.active && _tour.homeTab != _index) setState(() => _index = _tour.homeTab);
   }
 
@@ -150,6 +155,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    _opened.add(_index);
     final pages = [
       KoreaMapScreen(store: widget.store),
       WorldMapScreen(store: widget.store),
@@ -168,7 +174,11 @@ class _HomeShellState extends State<HomeShell> {
             body: IndexedStack(
               index: _index,
               children: [
-                for (var i = 0; i < pages.length; i++) KeyedSubtree(key: ValueKey('home-$i'), child: pages[i]),
+                for (var i = 0; i < pages.length; i++)
+                  KeyedSubtree(
+                    key: ValueKey('home-$i'),
+                    child: _opened.contains(i) ? pages[i] : const SizedBox.shrink(),
+                  ),
               ],
             ),
             bottomNavigationBar: DecoratedBox(

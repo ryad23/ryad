@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -18,14 +19,24 @@ class PhotoStore extends ChangeNotifier {
 
   static const _prefsKey = 'region_photos_v1';
 
-  /// 그릴 때 쓰는 이미지의 긴 변(px). 메모리를 아끼려고 줄여서 디코딩한다.
-  static const decodeSize = 900;
+  /// 그릴 때 쓰는 이미지의 긴 변(px). 지도에서 작게 보일 때는 작은 것(장당 약 0.3MB),
+  /// 크게 확대했을 때만 큰 것(장당 약 2.4MB)을 쓴다.
+  static const smallSize = 320;
+  static const largeSize = 900;
+
+  /// 들고 있을 사진 수. 넘치면 오래 안 쓴 것부터 내려놓는다.
+  static const smallLimit = 120;
+  static const largeLimit = 12;
 
   final SharedPreferences _prefs;
   final Directory _dir;
   final Map<String, String> _files;
-  final Map<String, ui.Image> _images = {};
-  final Set<String> _loading = {};
+  final _small = <String, _Held>{};
+  final _large = <String, _Held>{};
+  final _loading = <(String, bool)>{};
+  final _queue = Queue<(String, bool)>();
+  int _working = 0;
+  int _unseen = 0;
 
   static Future<PhotoStore>? _instance;
 
@@ -69,18 +80,83 @@ class PhotoStore extends ChangeNotifier {
   Set<String> get keys => Set.unmodifiable(_files.keys);
 
   /// 디코딩된 사진. 아직 없으면 null을 주고 뒤에서 읽은 다음 알린다.
-  ui.Image? imageFor(String key) {
-    final img = _images[key];
-    if (img != null || !_files.containsKey(key) || _loading.contains(key)) return img;
-    _loading.add(key);
-    _decode(File('${_dir.path}/${_files[key]}')).then((img) {
-      _loading.remove(key);
-      if (img != null && _files.containsKey(key)) {
-        _images[key] = img;
-        notifyListeners();
+  /// [large]면 큰 사진을 읽되, 그동안은 작은 사진을 준다.
+  ui.Image? imageFor(String key, {bool large = false}) {
+    if (!_files.containsKey(key)) return null;
+    final now = DateTime.now();
+    final big = large ? _large[key] : null;
+    if (big != null) return (big..used = now).image;
+    final small = _small[key]?..used = now;
+    if (small == null) _request(key, false);
+    if (large) _request(key, true);
+    return (small ?? _large[key])?.image;
+  }
+
+  void _request(String key, bool large) {
+    if (!_loading.add((key, large))) return;
+    _queue.add((key, large));
+    _work();
+  }
+
+  /// 사진 푸는 일은 두 장씩만 한다(한꺼번에 풀면 메모리가 치솟는다).
+  void _work() {
+    while (_working < 2 && _queue.isNotEmpty) {
+      final (key, large) = _queue.removeFirst();
+      final name = _files[key];
+      if (name == null) {
+        _loading.remove((key, large));
+        continue;
       }
-    });
-    return null;
+      _working++;
+      _decode(File('${_dir.path}/$name'), large ? largeSize : smallSize).then((img) {
+        _working--;
+        // 푸는 사이에 지우거나 바꾼 사진이면 버린다.
+        final current = _files[key] == name;
+        if (img != null && current) {
+          final held = large ? _large : _small;
+          held[key] = _Held(img);
+          _trim(held, large ? largeLimit : smallLimit);
+          _unseen++;
+        } else {
+          img?.dispose();
+        }
+        // 못 읽는 파일은 다시 풀지 않는다(그릴 때마다 되풀이하지 않게).
+        if (img != null || !current) _loading.remove((key, large));
+        _work();
+        // 여러 장을 읽을 때 한 장마다 지도를 다시 그리지 않고 묶어서 알린다.
+        if ((_working == 0 && (_unseen > 0 || !current)) || _unseen >= 6) {
+          _unseen = 0;
+          notifyListeners();
+        }
+      });
+    }
+  }
+
+  /// 오래 안 쓴 사진부터 내려놓는다. 방금 그린 것은 화면에 있는 것이므로 두어, 지우고 다시 읽기를 되풀이하지 않는다.
+  /// 화면이 아직 들고 있을 수 있어 dispose 하지 않고 놓기만 한다.
+  static void _trim(Map<String, _Held> held, int limit) {
+    if (held.length <= limit) return;
+    final recent = DateTime.now().subtract(const Duration(seconds: 3));
+    final old = held.entries.where((e) => e.value.used.isBefore(recent)).toList()
+      ..sort((a, b) => a.value.used.compareTo(b.value.used));
+    for (final e in old.take(held.length - limit)) {
+      held.remove(e.key);
+    }
+  }
+
+  /// 메모리가 모자랄 때 큰 사진과 안 쓰는 작은 사진을 내려놓는다.
+  void trimMemory() {
+    _large.clear();
+    _trim(_small, 20);
+  }
+
+  @visibleForTesting
+  (int small, int large) get heldForTest => (_small.length, _large.length);
+
+  void _forget(String key) {
+    _small.remove(key);
+    _large.remove(key);
+    _loading.removeWhere((e) => e.$1 == key && !_queue.contains(e));
   }
 
   /// [source] 파일을 복사해 [key] 지역의 사진으로 쓴다.
@@ -92,7 +168,7 @@ class PhotoStore extends ChangeNotifier {
     await source.copy('${_dir.path}/$name');
     await _deleteFile(key);
     _files[key] = name;
-    _images.remove(key)?.dispose();
+    _forget(key);
     notifyListeners();
     await _save();
   }
@@ -101,7 +177,7 @@ class PhotoStore extends ChangeNotifier {
     if (!_files.containsKey(key)) return;
     await _deleteFile(key);
     _files.remove(key);
-    _images.remove(key)?.dispose();
+    _forget(key);
     notifyListeners();
     await _save();
   }
@@ -111,7 +187,7 @@ class PhotoStore extends ChangeNotifier {
     for (final k in _files.keys.where((k) => k.startsWith(prefix)).toList()) {
       await _deleteFile(k);
       _files.remove(k);
-      _images.remove(k)?.dispose();
+      _forget(k);
     }
     notifyListeners();
     await _save();
@@ -124,10 +200,10 @@ class PhotoStore extends ChangeNotifier {
       await _deleteFile(k);
     }
     _files.clear();
-    for (final i in _images.values) {
-      i.dispose();
-    }
-    _images.clear();
+    _small.clear();
+    _large.clear();
+    _queue.clear();
+    _loading.clear();
     notifyListeners();
     await _save();
   }
@@ -141,21 +217,34 @@ class PhotoStore extends ChangeNotifier {
 
   Future<void> _save() => _prefs.setString(_prefsKey, jsonEncode(_files));
 
-  static Future<ui.Image?> _decode(File f) async {
+  static Future<ui.Image?> _decode(File f, int target) async {
+    ui.ImmutableBuffer? buffer;
+    ui.ImageDescriptor? desc;
+    ui.Codec? codec;
     try {
-      final bytes = await f.readAsBytes();
-      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-      final desc = await ui.ImageDescriptor.encoded(buffer);
+      buffer = await ui.ImmutableBuffer.fromUint8List(await f.readAsBytes());
+      desc = await ui.ImageDescriptor.encoded(buffer);
       final w = desc.width, h = desc.height;
-      final s = w >= h ? decodeSize / w : decodeSize / h;
-      final codec = await desc.instantiateCodec(
+      final s = w >= h ? target / w : target / h;
+      codec = await desc.instantiateCodec(
         targetWidth: s < 1 ? (w * s).round() : w,
         targetHeight: s < 1 ? (h * s).round() : h,
       );
-      final frame = await codec.getNextFrame();
-      return frame.image;
+      return (await codec.getNextFrame()).image;
     } catch (_) {
       return null;
+    } finally {
+      codec?.dispose();
+      desc?.dispose();
+      buffer?.dispose();
     }
   }
+}
+
+/// 들고 있는 사진과 마지막으로 쓴 때.
+class _Held {
+  _Held(this.image);
+
+  final ui.Image image;
+  DateTime used = DateTime.now();
 }

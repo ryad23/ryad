@@ -475,7 +475,7 @@ class _Bubble extends StatelessWidget {
                               key: const Key('tour-practice'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                              style: TextStyle(fontSize: 13.5, color: AppColors.muted),
                             ),
                           ),
                         ],

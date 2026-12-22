@@ -23,11 +23,19 @@ class VisitStore extends ChangeNotifier {
   static Future<VisitStore> load() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_prefsKey);
-    final codes = raw == null ? <String>{} : (jsonDecode(raw) as List<dynamic>).cast<String>().toSet();
     final rawColors = prefs.getString(_colorKey);
-    final colors = rawColors == null
-        ? <String, int>{}
-        : (jsonDecode(rawColors) as Map<String, dynamic>).map((k, v) => MapEntry(k, v as int));
+    var codes = <String>{};
+    var colors = <String, int>{};
+    try {
+      if (raw != null) codes = (jsonDecode(raw) as List<dynamic>).cast<String>().toSet();
+      if (rawColors != null) {
+        colors = (jsonDecode(rawColors) as Map<String, dynamic>).map((k, v) => MapEntry(k, (v as num).toInt()));
+      }
+    } catch (_) {
+      // 저장 내용이 깨져도 앱은 켜진다. 원래 글은 따로 남겨 두어 되살릴 수 있게 한다.
+      if (raw != null) await prefs.setString('${_prefsKey}_broken', raw);
+      if (rawColors != null) await prefs.setString('${_colorKey}_broken', rawColors);
+    }
     final store = VisitStore._(prefs, codes, colors);
     // 자료를 바로잡아 코드가 바뀐 지역은 기록과 색을 새 코드로 옮긴다.
     final moves = await CodeMoves.load();

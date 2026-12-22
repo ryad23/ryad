@@ -349,7 +349,7 @@ class MapPainter extends CustomPainter {
       if (!_shown(r) || _d(r.code) == null) continue;
       for (final e in _leaves(r).toList()..sort((a, b) => b.room.compareTo(a.room))) {
         if (_shown(e) && e.code != picked?.code) {
-          _label(canvas, k, e, placed, size: 11, weight: FontWeight.w500, kind: _kind(e.code));
+          _label(canvas, k, e, placed, size: 11.5, weight: FontWeight.w500, kind: _kind(e.code));
         }
       }
     }
@@ -378,7 +378,7 @@ class MapPainter extends CustomPainter {
       if (!_shown(g) || big(g.code) || g.code == sel?.code || (sel != null && sel.group == g.code)) continue;
       final kind = _kind(g.code);
       if (!_label(canvas, k, g, placed, size: 12.5, weight: FontWeight.w700, kind: kind, loose: true)) {
-        _label(canvas, k, g, placed, size: 10.5, weight: FontWeight.w600, kind: kind, loose: true);
+        _label(canvas, k, g, placed, size: 11, weight: FontWeight.w600, kind: kind, loose: true);
       }
     }
     // 크게 확대한 나라: 그 안 지역 이름(더 나눠 보이는 곳은 안쪽 이름)
@@ -386,7 +386,7 @@ class MapPainter extends CustomPainter {
       if (!_shown(r) || r.code == sel?.code || !big(r.group ?? r.code) || _d(r.code) == null) continue;
       for (final e in _leaves(r).toList()..sort((a, b) => b.room.compareTo(a.room))) {
         if (_shown(e) && e.code != sel?.code) {
-          _label(canvas, k, e, placed, size: 11, weight: FontWeight.w500, kind: _kind(e.code));
+          _label(canvas, k, e, placed, size: 11.5, weight: FontWeight.w500, kind: _kind(e.code));
         }
       }
     }
@@ -493,7 +493,7 @@ class MapPainter extends CustomPainter {
       _ => Colors.black.withValues(alpha: 0.75),
     };
     final key = '$s|$size|${weight.value}|$fontFamily|${fgColor.toARGB32()}|${haloColor.toARGB32()}';
-    if (_textCache.length > 3000) _textCache.clear(); // 글자 배율이 바뀌어도 끝없이 늘지 않게
+    if (_textCache.length > 1500) _textCache.clear(); // 글자 배율이 바뀌어도 끝없이 늘지 않게
     return _textCache.putIfAbsent(key, () {
       TextPainter make(TextStyle st) => TextPainter(
         text: TextSpan(text: s, style: st),
@@ -520,6 +520,9 @@ class MapPainter extends CustomPainter {
       );
     });
   }
+
+  /// 메모리가 모자랄 때 그려 둔 글자를 내려놓는다.
+  static void trimMemory() => _textCache.clear();
 
   @override
   bool shouldRepaint(MapPainter old) => true;

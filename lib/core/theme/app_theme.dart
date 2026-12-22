@@ -22,10 +22,10 @@ abstract final class AppColors {
   static Color get ink => dark ? const Color(0xFFE6EDF1) : const Color(0xFF17222F); // 글자(남색이 도는 검정)
   static Color get muted => dark ? const Color(0xFFA6B5C0) : const Color(0xFF536574); // 보조 글자(청회색)
   static Color get line => dark ? const Color(0xFF2B3641) : const Color(0xFFE1E6EA); // 구분선
-  static Color get sea => dark ? const Color(0xFF12293B) : const Color(0xFFAAD3EE); // 바다
-  static Color get land => dark ? const Color(0xFF26313C) : const Color(0xFFFAFBFC); // 안 가 본 땅(중립 흰색)
-  static Color get landEdge => dark ? const Color(0xFF4C5A67) : const Color(0xFFB3BEC7); // 땅 사이 경계
-  static Color get groupEdge => dark ? const Color(0xFF8A9EAC) : const Color(0xFF5E7381); // 상위 경계(시도)
+  static Color get sea => dark ? const Color(0xFF0B1D2B) : const Color(0xFFAAD3EE); // 바다
+  static Color get land => dark ? const Color(0xFF354350) : const Color(0xFFFAFBFC); // 안 가 본 땅(중립 흰색)
+  static Color get landEdge => dark ? const Color(0xFF64757F) : const Color(0xFFB3BEC7); // 땅 사이 경계
+  static Color get groupEdge => dark ? const Color(0xFFA3B5C1) : const Color(0xFF5E7381); // 상위 경계(시도)
   static Color get highlight => dark ? const Color(0xFFFFFFFF) : const Color(0xFF17222F); // 선택 테두리
   static Color get danger => dark ? const Color(0xFFFF8A80) : const Color(0xFFB13B36); // 지우기
   static Color get tint => dark ? const Color(0xFF8DD5CA) : const Color(0xFF155B64); // 버튼, 선택(짙은 청록)
@@ -105,7 +105,7 @@ ThemeData buildAppTheme(Color accent) {
       labelTextStyle: WidgetStateProperty.resolveWith(
         (s) => TextStyle(
           fontFamily: 'Pretendard',
-          fontSize: 12,
+          fontSize: 13,
           fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
           color: s.contains(WidgetState.selected) ? AppColors.ink : AppColors.muted,
         ),

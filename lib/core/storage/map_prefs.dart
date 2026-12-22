@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../theme/app_theme.dart';
+import 'code_moves.dart';
 
 /// 지도 설정: 어느 시군구를 읍면동까지 나눠 칠할지, 색칠 색.
 class MapPrefs extends ChangeNotifier {
@@ -44,7 +45,7 @@ class MapPrefs extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(_detailKey);
     final set = raw == null ? <String>{} : (jsonDecode(raw) as List).cast<String>().toSet();
-    return _current = MapPrefs._(
+    _current = MapPrefs._(
       p,
       set,
       (p.getInt(_accentKey) ?? 0).clamp(0, AppColors.accents.length - 1),
@@ -54,6 +55,20 @@ class MapPrefs extends ChangeNotifier {
       (p.getInt(_themeKey) ?? 0).clamp(0, 2),
       (p.getStringList(_favoritesKey) ?? const []).toSet(),
     );
+    // 자료를 바로잡아 코드가 바뀐 지역은 즐겨찾기도 새 코드로 옮긴다(기록, 사진과 같게).
+    final moves = await CodeMoves.load();
+    final favs = _current!._favorites;
+    var moved = false;
+    for (final k in favs.toList()) {
+      final n = CodeMoves.moved(moves, k);
+      if (n == null) continue;
+      favs
+        ..remove(k)
+        ..add(n);
+      moved = true;
+    }
+    if (moved) await p.setStringList(_favoritesKey, favs.toList()..sort());
+    return _current!;
   }
 
   @visibleForTesting
