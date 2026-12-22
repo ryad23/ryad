@@ -300,6 +300,16 @@ void main() {
       expect(panel, findsNothing);
     });
 
+    testWidgets('머리글의 리 칸을 누르면 리 목록이 열린다', (tester) async {
+      await pumpKorea(tester);
+      await tester.tap(find.descendant(of: find.byKey(const Key('map-summary')), matching: find.text('리')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('mode-visited')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('mode-unvisited')));
+      await waitFor(tester, find.textContaining(RegExp(r'^리 [\d,]+곳 남음'), findRichText: true));
+      expect(find.textContaining(RegExp(r'^리 [\d,]+곳 남음'), findRichText: true), findsOneWidget);
+    });
+
     testWidgets('다녀온 곳 목록과 찾기로 시군구를 고른다', (tester) async {
       final store = await pumpKorea(tester);
       await tapRegion(tester, sgg, '11110');

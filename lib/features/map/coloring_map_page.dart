@@ -1216,7 +1216,7 @@ class _ColoringMapPageState extends State<ColoringMapPage>
     }
   }
 
-  Future<void> _openVisits({bool search = false}) async {
+  Future<void> _openVisits({bool search = false, int? tab}) async {
     final code = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -1228,7 +1228,7 @@ class _ColoringMapPageState extends State<ColoringMapPage>
         scope: widget.scope == RegionScope.korea ? '국내' : '해외',
         topUnit: widget.scope == RegionScope.korea ? '시도' : '나라',
         levels: _levels,
-        initialTab: _layer,
+        initialTab: tab ?? _layer,
         autofocus: search,
       ),
     );
@@ -1568,14 +1568,11 @@ class _ColoringMapPageState extends State<ColoringMapPage>
                   children: [
                     _Header(
                       title: widget.title,
-                      visited: count,
-                      total: total,
-                      unit: _l.unit,
-                      area: '',
                       lines: _levelSummary,
-                      layers: widget.layers.map((l) => l.label).toList(),
+                      layers: widget.layers.length,
                       layer: _layer,
                       onList: () => _openVisits(),
+                      onLevelList: (i) => _openVisits(tab: i),
                       onSearch: () => _openVisits(search: true),
                       onShare: _share,
                       onLayer: (i) {
@@ -1842,30 +1839,24 @@ class _ColoringMapPageState extends State<ColoringMapPage>
 class _Header extends StatelessWidget {
   const _Header({
     required this.title,
-    required this.visited,
-    required this.total,
-    required this.unit,
-    this.area = '',
     required this.layers,
     required this.layer,
     required this.onLayer,
     required this.onList,
     required this.onSearch,
     required this.onShare,
-    this.lines,
+    required this.onLevelList,
+    required this.lines,
   });
 
-  /// 단계별 (단위, 다녀온 수, 전체 수). 있으면 한 줄씩 모두 보여 준다.
-  final List<(String, int, int)>? lines;
+  /// 단계별 (단위, 다녀온 수, 전체 수).
+  final List<(String, int, int)> lines;
 
   final String title;
-  final int visited;
-  final int total;
 
-  /// 앞에 붙는 범위(전국).
-  final String area;
-  final String unit;
-  final List<String> layers;
+  /// 지도 탭 수(앞에서부터 이만큼의 단계가 탭).
+  final int layers;
+  final ValueChanged<int> onLevelList;
   final int layer;
   final ValueChanged<int> onLayer;
   final VoidCallback onList;
@@ -1874,8 +1865,6 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppColors.ink;
-    final base = TextStyle(fontSize: 14.5, color: AppColors.muted, height: 1.4);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: AppColors.card,
@@ -1887,7 +1876,7 @@ class _Header extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
+              padding: const EdgeInsets.fromLTRB(20, 12, 12, 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1920,35 +1909,17 @@ class _Header extends StatelessWidget {
                       ),
                     ],
                   ),
-                  // 숫자는 실제 기록에서만 나온다. 기록이 없으면 처음 할 일을 알려 준다.
-                  if (lines != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 2, 8, 2),
-                      child: _SummaryLines(key: const Key('map-summary'), lines: lines!, style: base, strong: accent),
-                    )
-                  else
-                    Text.rich(
-                      key: const Key('map-summary'),
-                      visited == 0
-                          ? TextSpan(text: '지도에서 ${withObj(unit)} 골라 칠해 보세요', style: base)
-                          : TextSpan(
-                              style: base,
-                              children: [
-                                TextSpan(text: total > 0 ? '$area$unit ${commas(total)}곳 중 ' : '$area방문 $unit '),
-                                TextSpan(
-                                  text: '${commas(visited)}곳',
-                                  style: TextStyle(color: accent, fontWeight: FontWeight.w700),
-                                ),
-                                if (total > 0) const TextSpan(text: ' 방문'),
-                              ],
-                            ),
-                    ),
-                  SizedBox(height: layers.length > 1 ? 6 : 12),
                 ],
               ),
             ),
-            if (layers.length > 1)
-              _Tabs(key: const Key('layer-tabs'), labels: layers, selected: layer, onSelect: onLayer),
+            _LevelBar(
+              key: const Key('map-summary'),
+              lines: lines,
+              tabs: layers,
+              selected: layer,
+              onSelect: onLayer,
+              onList: onLevelList,
+            ),
           ],
         ),
       ),
@@ -1956,75 +1927,124 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// 단계별 방문 수: '시군구  256곳 중 6곳 방문  2.3%'를 단계마다 한 줄씩. 숫자 열을 맞춰 한눈에 비교된다.
-class _SummaryLines extends StatelessWidget {
-  const _SummaryLines({super.key, required this.lines, required this.style, required this.strong});
+/// 지도 단계 탭이면서 단계별 방문 수. 칸마다 위에 단위와 비율, 아래에 '15 / 256'.
+/// 탭과 방문 수가 같은 말(시군구, 읍면동)을 두 줄로 되풀이하지 않게 하나로 합쳐, 그 자리만큼 글자를 키웠다.
+/// 지도 탭이 없는 단계(리)는 누르면 그 단계의 목록을 연다.
+class _LevelBar extends StatelessWidget {
+  const _LevelBar({
+    super.key,
+    required this.lines,
+    required this.tabs,
+    required this.selected,
+    required this.onSelect,
+    required this.onList,
+  });
 
   final List<(String, int, int)> lines;
-  final TextStyle style;
-  final Color strong;
 
-  /// 단계별 방문 수를 단계마다 한 칸씩 나란히. 칸 위에는 단위와 비율, 아래에는 '6 / 256'.
-  /// 두 줄짜리 낮은 칸이라 지도 자리를 적게 쓰면서도 숫자가 서로 붙지 않는다.
-  @override
-  Widget build(BuildContext context) {
+  /// 앞에서부터 지도 탭인 칸 수.
+  final int tabs;
+  final int selected;
+  final ValueChanged<int> onSelect;
+  final ValueChanged<int> onList;
+
+  Widget _cell(int i) {
     const tab = [FontFeature.tabularFigures()];
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, (unit, n, total)) in lines.indexed) ...[
-            if (i > 0) VerticalDivider(width: 21, thickness: 1, color: AppColors.line),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 단위는 자르지 않는다. 비율이 길면 비율 쪽만 줄인다.
+    final (unit, n, total) = lines[i];
+    final isTab = i < tabs, on = isTab && i == selected;
+    final rate = total > 0 ? percent(n, total) : '';
+    Widget fit(Widget child) => FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: child);
+    return Expanded(
+      child: Semantics(
+        selected: on,
+        button: true,
+        child: InkWell(
+          onTap: () => isTab ? onSelect(i) : onList(i),
+          child: Container(
+            padding: EdgeInsets.fromLTRB(i == 0 ? 20 : 12, 8, 6, 8),
+            decoration: BoxDecoration(
+              color: on ? AppColors.tint.withValues(alpha: 0.10) : null,
+              border: Border(
+                left: i == 0 ? BorderSide.none : BorderSide(color: AppColors.line),
+                bottom: BorderSide(color: on ? AppColors.ink : Colors.transparent, width: 3),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                fit(
                   Row(
                     children: [
-                      Text(unit, maxLines: 1, style: style.copyWith(fontSize: 13, height: 1.3)),
-                      const SizedBox(width: 6),
-                      if (total > 0 && percent(n, total).isNotEmpty)
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerRight,
-                            child: Text(
-                              percent(n, total),
-                              maxLines: 1,
-                              style: style.copyWith(fontSize: 13, height: 1.3, fontFeatures: tab),
+                      Text(
+                        unit,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 16,
+                          height: 1.3,
+                          fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      if (rate.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: Text(
+                            rate,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              height: 1.3,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.tint,
+                              fontFeatures: tab,
                             ),
                           ),
                         ),
+                      if (!isTab) Icon(Icons.chevron_right, size: 18, color: AppColors.muted),
                     ],
                   ),
-                  const SizedBox(height: 1),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: commas(n),
-                            style: TextStyle(color: strong, fontWeight: FontWeight.w700),
-                          ),
-                          if (total > 0) TextSpan(text: ' / ${commas(total)}'),
-                        ],
-                      ),
-                      maxLines: 1,
-                      style: style.copyWith(fontSize: 15.5, height: 1.3, fontFeatures: tab),
+                ),
+                const SizedBox(height: 2),
+                fit(
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: commas(n),
+                          style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+                        ),
+                        if (total > 0) TextSpan(text: ' / ${commas(total)}'),
+                      ],
+                    ),
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 16,
+                      height: 1.25,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.ink,
+                      fontFeatures: tab,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ],
+          ),
+        ),
       ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        flex: tabs,
+        child: Row(key: const Key('layer-tabs'), children: [for (var i = 0; i < tabs; i++) _cell(i)]),
+      ),
+      for (var i = tabs; i < lines.length; i++) _cell(i),
+    ],
+  );
 }
 
 /// 여러 칸 중 하나를 고르는 전환 버튼. 한 테두리를 선으로 나누고, 고른 칸은 끝까지 청록으로 채운다.
@@ -2094,7 +2114,7 @@ class _ModeSwitch extends StatelessWidget {
 
 /// 지도 단계 고르기. 실행 버튼과 헷갈리지 않게 밑줄 탭으로 둔다.
 class _Tabs extends StatelessWidget {
-  const _Tabs({super.key, required this.labels, required this.selected, required this.onSelect});
+  const _Tabs({required this.labels, required this.selected, required this.onSelect});
 
   final List<String> labels;
   final int selected;
@@ -2129,7 +2149,7 @@ class _Tabs extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: i == selected ? FontWeight.w700 : FontWeight.w500,
-                        color: i == selected ? AppColors.ink : AppColors.muted,
+                        color: AppColors.ink,
                       ),
                     ),
                   ),
@@ -3168,7 +3188,10 @@ class _VisitSheetState extends State<_VisitSheet> {
                                           ],
                                         )
                                       : TextSpan(
-                                          text: total > 0 ? '$name $label ${commas(total)}곳 중 ' : '$name $label ',
+                                          // 단위는 바로 위 탭에 있으므로 되풀이하지 않는다.
+                                          text: total > 0
+                                              ? '${_top == null ? '' : '$name $label '}${commas(total)}곳 중 '
+                                              : '$name $label ',
                                           children: [
                                             TextSpan(
                                               text: '${commas(n)}곳',
@@ -3177,7 +3200,7 @@ class _VisitSheetState extends State<_VisitSheet> {
                                             TextSpan(text: total > 0 ? ' 방문 ${percent(n, total)}'.trimRight() : ' 방문'),
                                           ],
                                         ),
-                                  style: TextStyle(fontSize: 14.5, color: AppColors.muted),
+                                  style: TextStyle(fontSize: 15.5, color: AppColors.ink),
                                 ),
                               ),
                               // 기록이 많아 목록이 길면 시도나 나라 묶음을 한꺼번에 접는다.
@@ -3349,7 +3372,7 @@ class _VisitSheetState extends State<_VisitSheet> {
           if (status.isNotEmpty && !_long(status))
             Padding(
               padding: const EdgeInsets.only(left: 12),
-              child: Text(status, style: TextStyle(fontSize: 14, color: AppColors.muted)),
+              child: Text(status, style: TextStyle(fontSize: 15, color: AppColors.ink)),
             ),
           // 별을 누르면 즐겨찾기만 바뀐다(방문 기록은 그대로). 전체와 안 가 본 곳에서는 맨 위로 모인다.
           IconButton(
@@ -3418,9 +3441,19 @@ class _VisitSheetState extends State<_VisitSheet> {
               Row(
                 children: [
                   Expanded(
-                    child: Text(name, style: muted.copyWith(fontWeight: FontWeight.w700, fontSize: 14.5)),
+                    child: Text(
+                      name,
+                      style: muted.copyWith(fontWeight: FontWeight.w700, fontSize: 16, color: AppColors.ink),
+                    ),
                   ),
-                  Text(right, style: muted.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                  Text(
+                    right,
+                    style: muted.copyWith(
+                      fontSize: 15,
+                      color: AppColors.ink,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                   const SizedBox(width: 4),
                   Icon(shut ? Icons.expand_more : Icons.expand_less, size: 20, color: AppColors.muted),
                 ],
