@@ -86,6 +86,7 @@ class MapPainter extends CustomPainter {
     this.groups,
     this.detailOf,
     this.selected,
+    this.me,
     this.selectedNote,
     this.textScale = 1,
     this.fontFamily,
@@ -122,6 +123,10 @@ class MapPainter extends CustomPainter {
   final RegionMap? Function(String code)? detailOf;
   final ValueListenable<double> zoom;
   final RegionShape? selected;
+
+  /// 현재 위치(지도 좌표)와 오차 반지름(지도 좌표). 모르거나 꺼 두었으면 null.
+  final (Offset, double)? me;
+  static const meColor = Color(0xFF1A6FE0);
 
   /// 고른 곳 이름표 뒤에 붙일 짧은 수(일부만 다녀온 곳의 '2/17').
   final String? selectedNote;
@@ -258,6 +263,20 @@ class MapPainter extends CustomPainter {
     }
 
     _drawLabels(canvas, k);
+    _drawMe(canvas, k);
+  }
+
+  /// 현재 위치: 흰 테두리를 두른 파란 점과 옅은 오차 원.
+  void _drawMe(Canvas canvas, double k) {
+    final m = me;
+    if (m == null) return;
+    final (p, r) = m;
+    if (_visible != null && !_visible!.inflate(r + 12 / k).contains(p)) return;
+    final paint = Paint()..isAntiAlias = true;
+    if (r * k > 12) canvas.drawCircle(p, r, paint..color = meColor.withValues(alpha: 0.16));
+    canvas.drawCircle(p, 10 / k, paint..color = const Color(0x40000000));
+    canvas.drawCircle(p, 9 / k, paint..color = Colors.white);
+    canvas.drawCircle(p, 6.5 / k, paint..color = meColor);
   }
 
   bool _isTiny(RegionShape r, double k) =>

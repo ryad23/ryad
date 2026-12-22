@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/region.dart';
+import '../../core/location/my_location.dart';
 import '../../core/nav/back_guard.dart';
 import '../../core/storage/map_prefs.dart';
 import '../../core/storage/photo_store.dart';
@@ -210,6 +211,7 @@ class _ColoringMapPageState extends State<ColoringMapPage>
     _prefs.addListener(_onPrefs);
     Tour.instance.pages[widget.scope] = this;
     Tour.instance.addListener(_onTour);
+    _me.addListener(_onMe);
     BackGuard.register(widget.scope.index, _onBack);
     _loadLayer();
     _loadSubIndex();
@@ -243,6 +245,7 @@ class _ColoringMapPageState extends State<ColoringMapPage>
     BackGuard.unregister(widget.scope.index, _onBack);
     _prefs.removeListener(_onPrefs);
     Tour.instance.removeListener(_onTour);
+    _me.removeListener(_onMe);
     if (Tour.instance.pages[widget.scope] == this) Tour.instance.pages.remove(widget.scope);
     _fly.dispose();
     _transform.dispose();
@@ -273,6 +276,95 @@ class _ColoringMapPageState extends State<ColoringMapPage>
     RegionMap.evict((a) => dirs.any((d) => a.startsWith('$d/')) && !_maps.containsKey(a));
     _photos?.trimMemory();
     MapPainter.trimMemory();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _me.dropIfOld();
+  }
+
+  final _me = MyLocation.instance;
+
+  void _onMe() {
+    if (mounted) setState(() {});
+  }
+
+  /// 현재 위치를 한 번 확인해 점을 찍고, 지금 탭의 단위로 그곳을 고른다. 칠하지는 않는다.
+  Future<void> _locate() async {
+    final r = await _me.locate();
+    if (r == null || !mounted) return;
+    void say(String text, [String? action, Future<void> Function()? run]) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(text),
+            behavior: SnackBarBehavior.floating,
+            persist: false,
+            action: action == null ? null : SnackBarAction(label: action, onPressed: () => run!()),
+          ),
+        );
+    }
+
+    switch (r) {
+      case LocateResult.serviceOff:
+        return say('휴대폰의 위치가 꺼져 있어요.', '켜기', _me.source.openLocationSettings);
+      case LocateResult.denied:
+        return say('위치 권한이 필요해요.');
+      case LocateResult.deniedForever:
+        return say('위치 권한이 필요해요.', '설정 열기', _me.source.openAppSettings);
+      case LocateResult.failed:
+        return say('현재 위치를 찾지 못했어요.');
+      case LocateResult.ok:
+    }
+    final fix = _me.fix;
+    if (fix == null) return;
+    final code = await _codeAt(fix);
+    if (!mounted) return;
+    if (code != null) return _goTo(code);
+    if (widget.scope == RegionScope.korea) return say('지금은 국내 지도 밖에 있어요.');
+    final size = _viewSize, map = _map;
+    if (size == null || map == null) return;
+    final p = GeoProjection.toMap(widget.scope, fix.lat, fix.lon);
+    _flyTo(_viewAt(MapFit(size, map.size).toLocal(p), math.max(_zoom.value, 4)));
+  }
+
+  /// 그 위치가 든 지역(지금 탭의 단위). 바닷가나 거친 경계 때문에 살짝 벗어났으면 몇 km 안의 가까운 곳.
+  Future<String?> _codeAt(GeoFix fix) async {
+    final p = GeoProjection.toMap(widget.scope, fix.lat, fix.lon);
+    final km = GeoProjection.perKm(widget.scope, fix.lat);
+    final reach = widget.scope == RegionScope.korea ? const [0.5, 1.0, 2.0, 4.0] : const [1.0, 3.0, 6.0, 12.0];
+    RegionShape? near(RegionMap m) {
+      final hit = m.hitTest(p);
+      if (hit != null) return hit;
+      for (final d in reach) {
+        for (var i = 0; i < 16; i++) {
+          final r = m.hitTest(p + Offset.fromDirection(i * math.pi / 8, d * km));
+          if (r != null) return r;
+        }
+      }
+      return null;
+    }
+
+    final map = _map, l = _l;
+    if (map == null) return null;
+    var region = near(map);
+    if (region == null) return null;
+    if (l.detailAssetDir != null && l.autoDetail) {
+      final only = l.detailCodesAsset == null ? null : _detailCodes[l.detailCodesAsset];
+      for (var i = 0; i < 3; i++) {
+        final c = region!.code;
+        if (!(_detailIndex?.containsKey(c) ?? false) || (l.detailCodesAsset != null && !(only?.contains(c) ?? false))) {
+          break;
+        }
+        final inner = await _ensureDetail(c);
+        if (!mounted) return null;
+        final r = inner == null ? null : near(inner);
+        if (r == null) break;
+        region = r;
+      }
+    }
+    return region!.code;
   }
 
   void _onTour() {
@@ -1120,7 +1212,8 @@ class _ColoringMapPageState extends State<ColoringMapPage>
     if (_sharing) return;
     _sharing = true;
     try {
-      if (_selected != null) setState(() => _selected = null);
+      // 공유 그림에는 고른 곳 테두리와 현재 위치를 넣지 않는다.
+      setState(() => _selected = null);
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
       final ratio = MediaQuery.devicePixelRatioOf(context).clamp(2.0, 3.0);
@@ -1150,6 +1243,7 @@ class _ColoringMapPageState extends State<ColoringMapPage>
       );
     } finally {
       _sharing = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -1648,6 +1742,14 @@ class _ColoringMapPageState extends State<ColoringMapPage>
                                                   fillOf: fill,
                                                   zoom: _zoom,
                                                   selected: sel,
+                                                  me: _sharing || _me.fix == null || !_prefs.showLocation
+                                                      ? null
+                                                      : (
+                                                          GeoProjection.toMap(widget.scope, _me.fix!.lat, _me.fix!.lon),
+                                                          _me.fix!.accuracy /
+                                                              1000 *
+                                                              GeoProjection.perKm(widget.scope, _me.fix!.lat),
+                                                        ),
                                                   selectedNote: sel == null ? null : _partialNote(sel),
                                                   textScale: MediaQuery.textScalerOf(context).scale(1),
                                                   fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
@@ -1670,6 +1772,9 @@ class _ColoringMapPageState extends State<ColoringMapPage>
                               onIn: () => _zoomBy(1.8),
                               onOut: () => _zoomBy(1 / 1.8),
                               onReset: () => _transform.value = Matrix4.identity(),
+                              onLocate: _prefs.showLocation ? _locate : null,
+                              locating: _me.busy,
+                              located: _me.fix != null,
                             ),
                           ),
                           if (sel != null)
@@ -2164,7 +2269,19 @@ class _Tabs extends StatelessWidget {
 
 /// 확대·축소·전체 보기. 지도 앱처럼 한 묶음으로 붙여 둔다.
 class _ZoomButtons extends StatelessWidget {
-  const _ZoomButtons({required this.onIn, required this.onOut, required this.onReset});
+  const _ZoomButtons({
+    required this.onIn,
+    required this.onOut,
+    required this.onReset,
+    required this.onLocate,
+    required this.locating,
+    required this.located,
+  });
+
+  /// 현재 위치 버튼. 설정에서 껐으면 null(버튼 없음).
+  final VoidCallback? onLocate;
+  final bool locating;
+  final bool located;
 
   final VoidCallback onIn;
   final VoidCallback onOut;
@@ -2180,7 +2297,11 @@ class _ZoomButtons extends StatelessWidget {
       ),
     );
     final div = SizedBox(width: 48, child: Divider(height: 1, thickness: 1, color: AppColors.line));
-    return Material(
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(6),
+      side: BorderSide(color: AppColors.line),
+    );
+    final zoom = Material(
       key: const Key('zoom-controls'),
       color: AppColors.card,
       clipBehavior: Clip.antiAlias,
@@ -2198,6 +2319,45 @@ class _ZoomButtons extends StatelessWidget {
           b(Icons.fit_screen_outlined, '전체 보기', onReset),
         ],
       ),
+    );
+    if (onLocate == null) return zoom;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        zoom,
+        const SizedBox(height: 8),
+        Material(
+          key: const Key('my-location'),
+          color: AppColors.card,
+          clipBehavior: Clip.antiAlias,
+          shape: shape,
+          child: locating
+              ? const SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Center(
+                    child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                  ),
+                )
+              : Tooltip(
+                  message: '현재 위치',
+                  child: InkWell(
+                    onTap: onLocate,
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Icon(
+                        located ? Icons.my_location : Icons.location_searching,
+                        size: 22,
+                        color: !located
+                            ? AppColors.ink
+                            : (AppColors.dark ? const Color(0xFF6FAEFF) : MapPainter.meColor),
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+      ],
     );
   }
 }

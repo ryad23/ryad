@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../location/my_location.dart';
 import '../theme/app_theme.dart';
 import 'code_moves.dart';
 
@@ -17,6 +18,7 @@ class MapPrefs extends ChangeNotifier {
     this._showPhotos = true,
     this._themeMode = 0,
     Set<String>? favorites,
+    this._showLocation = true,
   ]) : _favorites = favorites ?? {};
 
   static const _detailKey = 'detailed_regions_v1';
@@ -25,6 +27,7 @@ class MapPrefs extends ChangeNotifier {
   static const _guideKey = 'guide_seen_v1';
   static const _photosKey = 'show_photos_v1';
   static const _themeKey = 'theme_mode_v1';
+  static const _locationKey = 'show_location_v1';
   static const _favoritesKey = 'favorites_v1';
 
   final SharedPreferences? _prefs;
@@ -34,6 +37,7 @@ class MapPrefs extends ChangeNotifier {
   bool _guideSeen;
   bool _showPhotos;
   int _themeMode;
+  bool _showLocation;
   final Set<String> _favorites;
 
   static MapPrefs? _current;
@@ -54,6 +58,7 @@ class MapPrefs extends ChangeNotifier {
       p.getBool(_photosKey) ?? true,
       (p.getInt(_themeKey) ?? 0).clamp(0, 2),
       (p.getStringList(_favoritesKey) ?? const []).toSet(),
+      p.getBool(_locationKey) ?? true,
     );
     // 자료를 바로잡아 코드가 바뀐 지역은 즐겨찾기도 새 코드로 옮긴다(기록, 사진과 같게).
     final moves = await CodeMoves.load();
@@ -132,6 +137,17 @@ class MapPrefs extends ChangeNotifier {
     _showPhotos = on;
     notifyListeners();
     await _prefs?.setBool(_photosKey, on);
+  }
+
+  /// 지도에 현재 위치 버튼을 둘지. 끄면 버튼과 점이 사라지고 위치를 묻지 않는다.
+  bool get showLocation => _showLocation;
+
+  Future<void> setShowLocation(bool on) async {
+    if (on == _showLocation) return;
+    _showLocation = on;
+    if (!on) MyLocation.instance.clear();
+    notifyListeners();
+    await _prefs?.setBool(_locationKey, on);
   }
 
   /// 화면 모드: 0 휴대폰 설정 따르기, 1 밝게, 2 어둡게.
