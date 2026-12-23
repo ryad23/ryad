@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/models/region.dart';
 import 'core/nav/back_guard.dart';
 
 import 'core/storage/map_prefs.dart';
@@ -76,7 +77,7 @@ class _TravelColorMapAppState extends State<TravelColorMapApp> with WidgetsBindi
   }
 }
 
-/// 하단 탭: 국내 / 해외 / 설정.
+/// 하단 메뉴: 국내 / 해외 / 다녀온 곳(지도 위로 열리는 목록) / 설정.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.store});
 
@@ -93,7 +94,12 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _i = HomeShell.restoreIndex ?? 0;
   int get _index => _i;
-  set _index(int v) => HomeShell.currentIndex = _i = v;
+  set _index(int v) {
+    HomeShell.currentIndex = _i = v;
+    if (v < 2) _lastMap = v;
+  }
+
+  int _lastMap = 0;
   DateTime? _lastBack;
   final _root = GlobalKey();
   final _tour = Tour.instance;
@@ -125,6 +131,15 @@ class _HomeShellState extends State<HomeShell> {
     // 안내는 세 탭을 모두 보여 주므로 미리 만들어 둔다.
     if (_tour.active && _opened.length < 3) setState(() => _opened.addAll(const [0, 1, 2]));
     if (_tour.active && _tour.homeTab != _index) setState(() => _index = _tour.homeTab);
+  }
+
+  /// '다녀온 곳': 보던 지도(설정에서 누르면 마지막에 본 지도) 위로 목록을 연다.
+  Future<void> _openList() async {
+    if (_index == 2) {
+      setState(() => _index = _lastMap);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (mounted) _tour.pages[_index == 0 ? RegionScope.korea : RegionScope.world]?.openList();
   }
 
   /// 뒤로가기: 열린 창을 먼저 닫고, 아니면 두 번 눌러야(설정에 따라 한 번) 앱을 끈다.
@@ -186,14 +201,19 @@ class _HomeShellState extends State<HomeShell> {
                 border: Border(top: BorderSide(color: AppColors.line)),
               ),
               child: NavigationBar(
-                selectedIndex: _index,
-                onDestinationSelected: (i) => setState(() => _index = i),
+                selectedIndex: _index == 2 ? 3 : _index,
+                onDestinationSelected: (i) => i == 2 ? _openList() : setState(() => _index = i == 3 ? 2 : i),
                 destinations: const [
                   NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: '국내'),
                   NavigationDestination(
                     icon: Icon(Icons.public_outlined),
                     selectedIcon: Icon(Icons.public),
                     label: '해외',
+                  ),
+                  NavigationDestination(
+                    key: Key('visit-list'),
+                    icon: Icon(Icons.where_to_vote_outlined),
+                    label: '다녀온 곳',
                   ),
                   NavigationDestination(icon: Icon(Icons.tune_outlined), selectedIcon: Icon(Icons.tune), label: '설정'),
                 ],

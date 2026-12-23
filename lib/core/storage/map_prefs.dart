@@ -18,7 +18,7 @@ class MapPrefs extends ChangeNotifier {
     this._themeMode = 0,
     Set<String>? favorites,
     this._lastBackup = '',
-    this._country,
+    this._countries = const [],
   ]) : _favorites = favorites ?? {};
 
   static const _detailKey = 'detailed_regions_v1';
@@ -39,7 +39,7 @@ class MapPrefs extends ChangeNotifier {
   bool _showPhotos;
   int _themeMode;
   String _lastBackup;
-  String? _country;
+  List<String> _countries;
   final Set<String> _favorites;
 
   static MapPrefs? _current;
@@ -61,7 +61,7 @@ class MapPrefs extends ChangeNotifier {
       (p.getInt(_themeKey) ?? 0).clamp(0, 2),
       (p.getStringList(_favoritesKey) ?? const []).toSet(),
       p.getString(_backupKey) ?? '',
-      p.getString(_countryKey),
+      (p.getString(_countryKey) ?? '').split(',').where((c) => c.isNotEmpty).toList(),
     );
     // 자료를 바로잡아 코드가 바뀐 지역은 즐겨찾기도 새 코드로 옮긴다(기록, 사진과 같게).
     final moves = await CodeMoves.load();
@@ -151,14 +151,17 @@ class MapPrefs extends ChangeNotifier {
     await _prefs?.setString(_backupKey, day);
   }
 
-  /// 세계 지도에서 골라 둔 나라(JPN 같은 코드). null이면 모든 나라.
-  String? get country => _country;
+  /// 세계 지도에서 골라 둔 나라들(JPN 같은 코드, 고른 순서). 비면 모든 나라. 쉼표로 이어 저장한다.
+  List<String> get countries => _countries;
+  late Set<String> countrySet = _countries.toSet();
 
-  Future<void> setCountry(String? code) async {
-    if (code == _country) return;
-    _country = code;
+  Future<void> setCountries(Iterable<String> codes) async {
+    final next = List<String>.unmodifiable({...codes});
+    if (listEquals(next, _countries)) return;
+    _countries = next;
+    countrySet = next.toSet();
     notifyListeners();
-    code == null ? await _prefs?.remove(_countryKey) : await _prefs?.setString(_countryKey, code);
+    next.isEmpty ? await _prefs?.remove(_countryKey) : await _prefs?.setString(_countryKey, next.join(','));
   }
 
   /// 화면 모드: 0 휴대폰 설정 따르기, 1 밝게, 2 어둡게.

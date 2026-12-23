@@ -95,11 +95,11 @@ class MapPainter extends CustomPainter {
     this.wrapX = false,
     this.view,
     this.landmarks = const [],
-    this.only,
+    this.only = const {},
   }) : super(repaint: view ?? zoom);
 
   /// 이 나라만 그린다(코드). 다른 땅은 바다에 가까운 옅은 색으로만 깐다. null이면 모두 그린다.
-  final String? only;
+  final Set<String> only;
 
   /// 너무 작아 이름이 안 나오는 섬에 늘 적을 이름(지도 좌표, 이름).
   final List<(Offset, String)> landmarks;
@@ -150,9 +150,12 @@ class MapPainter extends CustomPainter {
   bool _inView(RegionShape r) => _visible == null || _visible!.overlaps(r.bounds);
   bool _shown(RegionShape r) => _inView(r) && inCountry(only, r.code);
 
-  /// [code]가 나라 [country] 자신이거나 그 안의 지역인지. [country]가 null이면 늘 참.
-  static bool inCountry(String? country, String code) =>
-      country == null || code == country || code.startsWith('$country-');
+  /// [code]가 고른 나라들 [countries] 가운데 하나이거나 그 안의 지역인지. 비어 있으면 늘 참.
+  static bool inCountry(Set<String> countries, String code) {
+    if (countries.isEmpty) return true;
+    final i = code.indexOf('-');
+    return countries.contains(i < 0 ? code : code.substring(0, i));
+  }
 
   static double _side(Rect b) => b.width > b.height ? b.width : b.height;
 
@@ -211,7 +214,7 @@ class MapPainter extends CustomPainter {
 
     // 바탕 땅은 위 단계(시도, 나라) 모양으로 한 번에 칠하고, 칠한 지역만 따로 칠한다.
     final g = groups;
-    if (only != null) {
+    if (only.isNotEmpty) {
       fill.color = Color.lerp(AppColors.sea, colors.land, 0.4)!;
       for (final r in (g ?? map).regions) {
         if (_inView(r) && !_shown(r)) canvas.drawPath(r.path, fill);
@@ -399,7 +402,7 @@ class MapPainter extends CustomPainter {
   void _drawAdaptiveLabels(Canvas canvas, double k, RegionMap gs, List<Rect> placed) {
     final limit = _screen.shortestSide * _bigFactor;
     bool big(String group) {
-      if (only != null) return true; // 한 나라만 볼 때는 늘 그 안 지역 이름
+      if (only.length == 1) return true; // 한 나라만 볼 때는 늘 그 안 지역 이름
       final g = gs.byCode(group);
       return g != null && _side(g.bounds) * k > limit;
     }

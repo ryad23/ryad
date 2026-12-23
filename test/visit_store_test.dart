@@ -37,7 +37,7 @@ void main() {
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
     }
-    expect(find.text('국내 지도'), findsOneWidget);
+    expect(find.text('국내 지역 찾기'), findsOneWidget);
     expect(find.byKey(const Key('map-summary')), findsOneWidget);
   });
 

@@ -13,6 +13,7 @@ import 'package:travel_color_map/core/storage/photo_store.dart';
 import 'package:travel_color_map/core/storage/visit_store.dart';
 import 'package:travel_color_map/core/text/korean.dart';
 import 'package:travel_color_map/core/theme/app_theme.dart';
+import 'package:travel_color_map/features/guide/tour.dart';
 import 'package:travel_color_map/features/korea_map/korea_map_screen.dart';
 import 'package:travel_color_map/features/map/coloring_map_page.dart';
 import 'package:travel_color_map/features/map/map_painter.dart';
@@ -74,6 +75,9 @@ Future<void> zoomAt(WidgetTester tester, RegionMap map, String code, double z) a
     await tester.pump();
   }
 }
+
+/// 하단 '다녀온 곳'과 같은 길로 목록을 연다.
+void openList(WidgetTester tester) => (tester.state(find.byType(ColoringMapPage).first) as TourPage).openList();
 
 void main() {
   final sido = loadMap(KoreaMapScreen.sidoAsset);
@@ -336,7 +340,7 @@ void main() {
       // 다녀온 곳 목록에서 누르면 그곳이 골라진다
       await tapRegion(tester, sgg, '11110'); // 선택 풀기
       expect(find.byKey(const Key('selection-panel')), findsNothing);
-      await tester.tap(find.byKey(const Key('visit-list')));
+      openList(tester);
       for (var i = 0; i < 20; i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
@@ -422,7 +426,7 @@ void main() {
       expect(line, findsOneWidget);
 
       // 목록도 지도와 같은 기준: 안에 읍면동 기록이 있는 시군구는 다녀온 시군구로 센다
-      await tester.tap(find.byKey(const Key('visit-list')));
+      openList(tester);
       for (var i = 0; i < 20; i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
@@ -500,14 +504,16 @@ void main() {
       await tester.enterText(find.byKey(const Key('country-search')), '일본');
       await tester.pump();
       await tester.tap(find.byKey(const Key('country-JPN')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('country-done')));
       await tester.pumpAndSettle();
       await waitFor(tester, cell('1 / 47'));
       expect(cell('1 / 47'), findsOneWidget);
       expect(cell('나라'), findsNothing);
-      expect(prefs.country, 'JPN');
+      expect(prefs.countries, ['JPN']);
 
       // 목록도 그 나라 것만
-      await tester.tap(find.byKey(const Key('visit-list')));
+      openList(tester);
       await waitFor(tester, find.text('지역 1'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('visit-top')), findsNothing);
@@ -519,17 +525,35 @@ void main() {
 
       // 앱을 다시 켜도 그 나라로 열린다
       final again = await tester.runAsync(MapPrefs.load);
-      expect(again!.country, 'JPN');
+      expect(again!.countries, ['JPN']);
       await open();
       await waitFor(tester, cell('1 / 47'));
       expect(cell('1 / 47'), findsOneWidget);
 
+      // 한 나라를 더 고르면 두 나라를 더한 수가 되고, 나라 단계도 생긴다
+      await tester.tap(find.byKey(const Key('country-pick')));
+      await waitFor(tester, find.byKey(const Key('country-list')));
+      await tester.pumpAndSettle();
+      expect(find.text('고른 나라'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('country-USA')));
+      await tester.pump();
+      expect(find.text('나라 2곳 보기'), findsOneWidget);
+      await tester.tapAt(const Offset(100, 10)); // 그냥 닫아도 체크한 대로 바뀐다
+      await tester.pumpAndSettle();
+      expect(prefs.countries, ['JPN', 'USA']);
+      await waitFor(tester, cell('2 / 98'));
+      expect(cell('2 / 98'), findsOneWidget); // 47 + 51
+      expect(cell('2 / 2'), findsOneWidget);
+      expect(find.text('일본 외 1곳'), findsOneWidget);
+      final both = await tester.runAsync(MapPrefs.load);
+      expect(both!.countries, ['JPN', 'USA']);
+
       // 세부가 없는 나라는 있는 단계만, 모든 나라로 돌아가면 세 단계
-      prefs.setCountry('VAT');
+      prefs.setCountries(['VAT']);
       await tester.pump();
       await waitFor(tester, cell('나라'));
       expect(cell('세부'), findsNothing);
-      prefs.setCountry(null);
+      prefs.setCountries([]);
       await waitFor(tester, cell('2 / 249'));
       expect(cell('세부'), findsOneWidget);
       // 읽던 지도를 끝까지 읽는다(시험이 먼저 끝나면 다음 시험이 같은 읽기를 끝없이 기다린다)
@@ -667,7 +691,7 @@ void main() {
         await tester.pump();
       }
       expect(photos.hasPhoto('korea:11110'), isTrue);
-      expect(find.text('사진 1장 보기'), findsOneWidget);
+      expect(find.text('다녀왔어요, 사진 1장'), findsOneWidget);
 
       // 작은 사진을 누르면 크게 본다
       for (var i = 0; i < 10 && find.byKey(const Key('photo-thumb')).evaluate().isEmpty; i++) {
@@ -692,9 +716,9 @@ void main() {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump();
       }
-      expect(find.text('사진 2장 보기'), findsOneWidget);
+      expect(find.text('다녀왔어요, 사진 2장'), findsOneWidget);
       final second = photos.namesOf('korea:11110')[1];
-      await tester.tap(find.byKey(const Key('photo-open')));
+      await tester.tap(find.byKey(const Key('photo-thumb')));
       await tester.pumpAndSettle();
       expect(find.text('종로구  1 / 2'), findsOneWidget);
       await tester.drag(find.byKey(const Key('photo-view')), const Offset(-600, 0));

@@ -33,6 +33,7 @@ abstract final class AppColors {
   static Color get land => dark ? const Color(0xFF354350) : const Color(0xFFFAFBFC); // 안 가 본 땅(중립 흰색)
   static Color get landEdge => dark ? const Color(0xFF64757F) : const Color(0xFFB3BEC7); // 땅 사이 경계
   static Color get groupEdge => dark ? const Color(0xFFA3B5C1) : const Color(0xFF5E7381); // 상위 경계(시도)
+  static Color get floatEdge => dark ? const Color(0xFF3D4B57) : const Color(0xFFB9C4CC); // 지도 위에 뜬 칸의 테두리
   static Color get highlight => dark ? const Color(0xFFFFFFFF) : const Color(0xFF17222F); // 선택 테두리
   static Color get danger => dark ? const Color(0xFFFF8A80) : const Color(0xFFB13B36); // 지우기
   static Color get tint => dark ? const Color(0xFF8DD5CA) : const Color(0xFF155B64); // 버튼, 선택(짙은 청록)

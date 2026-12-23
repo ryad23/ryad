@@ -11,6 +11,9 @@ import '../../core/theme/app_theme.dart';
 
 /// 지도 화면이 사용 안내에 내주는 손잡이. 안내가 지역을 골라 보여 주고, 끝나면 되돌린다.
 abstract class TourPage {
+  /// 다녀온 곳 목록을 연다(하단 '다녀온 곳').
+  void openList();
+
   /// 지금 탭 번호(안내가 끝나면 되돌린다).
   int get tourLayer;
 
@@ -316,6 +319,10 @@ class _TourOverlayState extends State<TourOverlay> with WidgetsBindingObserver {
       if (!mounted || _tour.step != step || _tour.moving) return;
       final page = _find(root, (e) => e.widget.key == ValueKey('home-${_tour.current.home}'));
       el = page == null ? null : _find(page, (e) => e.widget.key == _tour.current.target);
+      // 하단 메뉴는 지도 화면 밖에 있다.
+      if (el == null && _tour.current.target == const Key('visit-list')) {
+        el = _find(root, (e) => e.widget.key == _tour.current.target);
+      }
     }
     // 화면 밖에 있을 때만 목록을 굴려 보이게 한다(이미 보이면 기다리지 않는다).
     final first = _rectOf(el);

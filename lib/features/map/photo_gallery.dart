@@ -14,7 +14,11 @@ class PhotoGallery extends StatefulWidget {
     required this.photos,
     required this.onAdd,
     required this.confirmDelete,
+    this.initial = 0,
   });
+
+  /// 처음 보일 사진
+  final int initial;
 
   final String title;
   final String regionKey;
@@ -29,8 +33,8 @@ class PhotoGallery extends StatefulWidget {
 }
 
 class _PhotoGalleryState extends State<PhotoGallery> {
-  final _pages = PageController();
-  int _i = 0;
+  late final _pages = PageController(initialPage: widget.initial);
+  late int _i = widget.initial;
 
   /// 확대한 동안에는 옆으로 넘기지 않고 사진 안에서 움직인다.
   bool _zoomed = false;

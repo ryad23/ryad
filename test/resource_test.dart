@@ -143,6 +143,6 @@ void main() {
     await tester.tap(find.text('해외'));
     await tester.pump();
     expect(find.byType(ColoringMapPage, skipOffstage: false), findsNWidgets(2));
-    await spin(tester, () => find.text('세계 지도').evaluate().isNotEmpty);
+    await spin(tester, () => find.text('모든 나라').evaluate().isNotEmpty);
   });
 }
