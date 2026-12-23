@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../location/my_location.dart';
 import '../theme/app_theme.dart';
 import 'code_moves.dart';
 
@@ -18,7 +17,6 @@ class MapPrefs extends ChangeNotifier {
     this._showPhotos = true,
     this._themeMode = 0,
     Set<String>? favorites,
-    this._showLocation = true,
     this._lastBackup = '',
   ]) : _favorites = favorites ?? {};
 
@@ -28,7 +26,6 @@ class MapPrefs extends ChangeNotifier {
   static const _guideKey = 'guide_seen_v1';
   static const _photosKey = 'show_photos_v1';
   static const _themeKey = 'theme_mode_v1';
-  static const _locationKey = 'show_location_v1';
   static const _backupKey = 'last_backup_v1';
   static const _favoritesKey = 'favorites_v1';
 
@@ -39,7 +36,6 @@ class MapPrefs extends ChangeNotifier {
   bool _guideSeen;
   bool _showPhotos;
   int _themeMode;
-  bool _showLocation;
   String _lastBackup;
   final Set<String> _favorites;
 
@@ -61,7 +57,6 @@ class MapPrefs extends ChangeNotifier {
       p.getBool(_photosKey) ?? true,
       (p.getInt(_themeKey) ?? 0).clamp(0, 2),
       (p.getStringList(_favoritesKey) ?? const []).toSet(),
-      p.getBool(_locationKey) ?? true,
       p.getString(_backupKey) ?? '',
     );
     // 자료를 바로잡아 코드가 바뀐 지역은 즐겨찾기도 새 코드로 옮긴다(기록, 사진과 같게).
@@ -141,17 +136,6 @@ class MapPrefs extends ChangeNotifier {
     _showPhotos = on;
     notifyListeners();
     await _prefs?.setBool(_photosKey, on);
-  }
-
-  /// 지도의 GPS를 쓸지(지도 화면에서 끄고 켠다). 끄면 GPS 버튼과 점이 사라지고 위치를 묻지 않는다.
-  bool get showLocation => _showLocation;
-
-  Future<void> setShowLocation(bool on) async {
-    if (on == _showLocation) return;
-    _showLocation = on;
-    if (!on) MyLocation.instance.stop();
-    notifyListeners();
-    await _prefs?.setBool(_locationKey, on);
   }
 
   /// 마지막으로 백업 파일을 저장한 날(2026.12.23). 없으면 빈 글자.

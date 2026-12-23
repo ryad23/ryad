@@ -16,6 +16,7 @@ import 'package:travel_color_map/core/theme/app_theme.dart';
 import 'package:travel_color_map/features/korea_map/korea_map_screen.dart';
 import 'package:travel_color_map/features/map/coloring_map_page.dart';
 import 'package:travel_color_map/features/map/map_painter.dart';
+import 'package:travel_color_map/features/map/mini_map.dart';
 import 'package:travel_color_map/features/map/region_shape.dart';
 import 'package:travel_color_map/features/world_map/world_map_screen.dart';
 
@@ -330,7 +331,8 @@ void main() {
       expect(find.text('읍면동 0'), findsOneWidget);
       expect(find.text('리 0'), findsOneWidget);
       expect(find.text('서울특별시'), findsOneWidget);
-      expect(find.text('25곳 중 1곳  4%'), findsOneWidget); // 묶음 줄에 방문 수와 비율
+      expect(find.text('1 / 25   4%'), findsOneWidget);
+      expect(find.byType(MiniMap), findsOneWidget); // 묶음 줄에 방문 수와 비율
       // 안 가 본 곳: 처음엔 시도별로 접혀 있고, 별을 누르면 맨 위로 모인다
       await tester.tap(find.byKey(const Key('mode-unvisited')));
       for (var i = 0; i < 40; i++) {
@@ -360,7 +362,7 @@ void main() {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
-      expect(find.text('서울특별시 시군구 25곳 중 1곳 방문 4%', findRichText: true), findsOneWidget);
+      expect(find.text('1 / 25   4%'), findsOneWidget);
       await tester.tap(find.text('종로구', findRichText: true).last);
       for (var i = 0; i < 30; i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
@@ -414,7 +416,7 @@ void main() {
       expect(find.text('읍면동 1'), findsOneWidget);
       await tester.tap(find.text('시군구 1'));
       await tester.pump();
-      expect(find.text('읍면동 1곳'), findsOneWidget);
+      expect(find.text('사직동'), findsOneWidget); // 안쪽에서 다녀온 곳 이름
     });
 
     testWidgets('읍면을 누르면 리를 고르고, 리를 다 고르면 그 읍면은 꽉 찬 색이 된다', (tester) async {

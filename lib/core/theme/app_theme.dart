@@ -114,13 +114,6 @@ ThemeData buildAppTheme(Color accent) {
         (s) => IconThemeData(size: 22, color: s.contains(WidgetState.selected) ? AppColors.ink : AppColors.muted),
       ),
     ),
-    switchTheme: SwitchThemeData(
-      trackColor: WidgetStateProperty.resolveWith(
-        (st) => st.contains(WidgetState.selected) ? AppColors.tint : AppColors.switchOff,
-      ),
-      thumbColor: const WidgetStatePropertyAll(Colors.white),
-      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
-    ),
     dividerTheme: DividerThemeData(color: AppColors.line, thickness: 1, space: 1),
     listTileTheme: ListTileThemeData(iconColor: AppColors.muted),
     filledButtonTheme: FilledButtonThemeData(

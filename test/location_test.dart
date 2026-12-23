@@ -100,11 +100,13 @@ void main() {
     final panel = find.byKey(const Key('selection-panel'));
     MapPainter painter() =>
         tester.widgetList<CustomPaint>(find.byType(CustomPaint)).map((c) => c.painter).whereType<MapPainter>().first;
-    await spin(() => button.evaluate().isNotEmpty);
+    final gps = find.byKey(const Key('gps-switch'));
+    await spin(() => gps.evaluate().isNotEmpty);
+    expect(button, findsNothing); // 꺼져 있으면 스위치만
     expect(src.asked, 0); // 켜기만 해서는 묻지 않는다
     expect(painter().me, isNull);
 
-    await tester.tap(button);
+    await tester.tap(gps);
     await spin(() => panel.evaluate().isNotEmpty);
     expect(find.descendant(of: panel, matching: find.textContaining('강릉시', findRichText: true)), findsWidgets);
     expect(painter().me, isNotNull);
@@ -170,15 +172,13 @@ void main() {
     await tester.pump();
     expect(src.live, 1);
 
-    // GPS 끄기: 버튼과 점이 사라지고 켜기 버튼만 남는다
-    await tester.tap(find.byKey(const Key('gps-off')));
+    // GPS 끄기: 조준 버튼과 점이 사라지고 스위치만 남는다
+    await tester.tap(gps);
     await tester.pump(const Duration(milliseconds: 100));
     expect(button, findsNothing);
     expect(painter().me, isNull);
     expect(src.live, 0);
-    expect(find.byKey(const Key('gps-on')), findsOneWidget);
-    await MapPrefs.load();
-    expect(MapPrefs.current.showLocation, isFalse); // 다음에 켜도 꺼진 채
+    expect(gps, findsOneWidget);
   });
 
   testWidgets('켜기를 누르면 바로 따라가고, 못 찾으면 까닭을 알린다', (tester) async {
@@ -187,7 +187,7 @@ void main() {
     addTearDown(tester.view.reset);
     final tmp = Directory.systemTemp.createTempSync('loc2');
     addTearDown(() => tmp.deleteSync(recursive: true));
-    SharedPreferences.setMockInitialValues({'guide_seen_v1': true, 'show_location_v1': false});
+    SharedPreferences.setMockInitialValues({'guide_seen_v1': true});
     await MapPrefs.load();
     PhotoStore.setInstanceForTest(await PhotoStore.forTest(tmp));
     addTearDown(() => PhotoStore.setInstanceForTest(null));
@@ -206,8 +206,7 @@ void main() {
       }
     }
 
-    final button = find.byKey(const Key('my-location')), on = find.byKey(const Key('gps-on'));
-    final off = find.byKey(const Key('gps-off'));
+    final button = find.byKey(const Key('my-location')), on = find.byKey(const Key('gps-switch'));
     final panel = find.byKey(const Key('selection-panel'));
     MapPainter painter() =>
         tester.widgetList<CustomPaint>(find.byType(CustomPaint)).map((c) => c.painter).whereType<MapPainter>().first;
@@ -221,7 +220,7 @@ void main() {
     expect(find.descendant(of: panel, matching: find.textContaining('교2동', findRichText: true)), findsWidgets);
     expect(src.live, 1);
     await tester.tap(find.byTooltip('닫기'));
-    await tester.tap(off);
+    await tester.tap(on);
     await tester.pump(const Duration(milliseconds: 100));
 
     src.result = LocateResult.deniedForever;
@@ -235,7 +234,7 @@ void main() {
       ..result = LocateResult.ok
       ..lat = 35.6896
       ..lon = 139.6917;
-    await tester.tap(button);
+    await tester.tap(on);
     await spin(() => find.text('지금은 국내 지도 밖에 있어요.').evaluate().isNotEmpty);
     expect(find.text('지금은 국내 지도 밖에 있어요.'), findsOneWidget);
   });

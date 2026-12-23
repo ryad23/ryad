@@ -19,8 +19,10 @@ import '../../core/storage/visit_store.dart';
 import '../../core/text/exif_date.dart';
 import '../../core/text/korean.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/square_switch.dart';
 import '../guide/tour.dart';
 import 'map_painter.dart';
+import 'mini_map.dart';
 import 'note_sheet.dart';
 import 'photo_gallery.dart';
 import 'region_shape.dart';
@@ -346,12 +348,7 @@ class _ColoringMapPageState extends State<ColoringMapPage>
     _centerMe(_zoom.value);
   }
 
-  Future<void> _gpsOn() async {
-    await _prefs.setShowLocation(true);
-    if (mounted) await _locate();
-  }
-
-  /// GPS 버튼: 현재 위치로 가서 그곳을 고르고(칠하지는 않는다), 그때부터 움직이는 대로 따라간다.
+  /// GPS 켜기와 조준 버튼: 현재 위치로 가서 그곳을 고르고(칠하지는 않는다), 그때부터 움직이는 대로 따라간다.
   Future<void> _locate() async {
     _follow = false;
     final r = await _me.start();
@@ -695,6 +692,9 @@ class _ColoringMapPageState extends State<ColoringMapPage>
     final ui.Image? photo = _prefs.showPhotos && !_shareNoPhotos
         ? _photos?.imageFor(key, large: _looksLarge(code))
         : null;
+    if (photo == null && Tour.instance.photoOf(key) != null) {
+      return RegionFill(amount: 1, photo: Tour.instance.photoOf(key));
+    }
     double amount = 0;
     var colorKey = key;
     // 위 단계(나라, 오사카부, 시군구)를 칠했으면 안쪽은 그 색으로 보인다. 방문 수에는 넣지 않는다.
@@ -1423,6 +1423,31 @@ class _ColoringMapPageState extends State<ColoringMapPage>
     }
   }
 
+  /// 목록의 작은 지도에 쓸 모양: 시도나 나라 [top]의 바탕과, [rows]마다 칠할 모양.
+  Future<(List<RegionShape>, Map<String, RegionShape>)> _miniShapes(String top, List<_Visit> rows) async {
+    final korea = widget.scope == RegionScope.korea;
+    final asset = korea ? widget.layers.first.asset : widget.layers.last.asset;
+    final base = [
+      for (final r in (await RegionMap.loadAsset(asset)).regions)
+        if (korea ? r.code.startsWith(top) : r.code == top || r.code.startsWith('$top-')) r,
+    ];
+    final dir = widget.layers.map((l) => l.detailAssetDir).whereType<String>().firstOrNull;
+    final out = <String, RegionShape>{};
+    for (final v in rows) {
+      final code = v.code.startsWith('L') ? _ri?.emdOf(v.code) : v.code; // 리는 경계가 없어 읍면으로 보인다
+      if (code == null) continue;
+      var shape = base.where((r) => r.code == code).firstOrNull;
+      if (shape == null && dir != null) {
+        final parent = korea ? code.substring(1, 6) : code.substring(0, math.max(0, code.lastIndexOf('-')));
+        try {
+          shape = (await RegionMap.loadAsset('$dir/$parent.json')).byCode(code);
+        } catch (_) {}
+      }
+      if (shape != null) out[v.code] = shape;
+    }
+    return (base, out);
+  }
+
   Future<void> _openVisits({bool search = false, int? tab}) async {
     final code = await showModalBottomSheet<String>(
       context: context,
@@ -1432,6 +1457,8 @@ class _ColoringMapPageState extends State<ColoringMapPage>
         loadAll: _allRegions,
         tops: _tops,
         search: _search,
+        shapes: _miniShapes,
+        photos: _photos,
         scope: widget.scope == RegionScope.korea ? '국내' : '해외',
         topUnit: widget.scope == RegionScope.korea ? '시도' : '나라',
         levels: _levels,
@@ -1666,6 +1693,18 @@ class _ColoringMapPageState extends State<ColoringMapPage>
       }
     }
     out.addAll(derived.values);
+    final touched = _touched();
+    for (final v in out) {
+      final key = _key(v.code);
+      v
+        ..color = AppColors.accents[widget.store.colorOf(key) ?? _prefs.accentIndex].color
+        ..full = v.via.isEmpty || touched.complete.contains(v.code)
+        ..hasPhoto = _photos?.hasPhoto(key) ?? false
+        ..inside = [
+          for (final o in out)
+            if (o.level == v.level + 1 && o.chain.any((p) => p.$1 == v.code)) o.name,
+        ];
+    }
     // 줄 오른쪽에 한 가지만: 안쪽 기록 수(리 1/12, 읍면동 2곳, 세부 지역 3곳) 또는 사진 수.
     for (final v in out) {
       if (v.via.isNotEmpty) {
@@ -1862,7 +1901,7 @@ class _ColoringMapPageState extends State<ColoringMapPage>
                                                   fillOf: fill,
                                                   zoom: _zoom,
                                                   selected: sel,
-                                                  me: _sharing || _me.fix == null || !_prefs.showLocation
+                                                  me: _sharing || _me.fix == null
                                                       ? null
                                                       : (
                                                           GeoProjection.toMap(widget.scope, _me.fix!.lat, _me.fix!.lon),
@@ -1901,10 +1940,8 @@ class _ColoringMapPageState extends State<ColoringMapPage>
                             left: 12,
                             top: 12,
                             child: _GpsButtons(
-                              gps: _prefs.showLocation,
                               onLocate: _locate,
-                              onGpsOff: () => _prefs.setShowLocation(false),
-                              onGpsOn: _gpsOn,
+                              onOff: _me.stop,
                               locating: _me.busy,
                               tracking: _me.tracking,
                               following: _follow,
@@ -1990,7 +2027,11 @@ class _ColoringMapPageState extends State<ColoringMapPage>
     final innerUnit = widget.scope == RegionScope.korea && sel.code.length == 2 ? '시군구' : _l.detailUnit;
     final tour = Tour.instance;
     final status = (visited || tour.active && tour.fill.contains(key))
-        ? (hasPhoto ? '다녀왔어요, ${photoCount(photos!.count(key))}' : '다녀왔어요')
+        ? (hasPhoto
+              ? '다녀왔어요, ${photoCount(photos!.count(key))}'
+              : tour.photoOf(key) != null
+              ? '다녀왔어요, ${photoCount(1)}'
+              : '다녀왔어요')
         : riDone > 0 && riDone >= ris.length
         ? '리 ${commas(ris.length)}곳 모두 방문'
         : riDone > 0
@@ -2029,7 +2070,7 @@ class _ColoringMapPageState extends State<ColoringMapPage>
       path: path,
       status: status,
       names: visitedNames,
-      photo: photos?.imageFor(key),
+      photo: photos?.imageFor(key) ?? tour.photoOf(key),
       onViewPhoto: () => _viewPhotos(sel),
       photos: photos?.count(key) ?? 0,
       note: visited || tour.active && tour.fill.contains(key) ? widget.store.noteOf(key) : null,
@@ -2449,20 +2490,15 @@ class _ZoomButtons extends StatelessWidget {
 /// GPS 버튼과 끄기 버튼. 끄면 켜기 버튼 하나만 남는다. 아래 판이 올라와도 가리지 않게 지도 왼쪽 위에 둔다.
 class _GpsButtons extends StatelessWidget {
   const _GpsButtons({
-    required this.gps,
     required this.onLocate,
-    required this.onGpsOff,
-    required this.onGpsOn,
+    required this.onOff,
     required this.locating,
     required this.tracking,
     required this.following,
   });
 
-  /// GPS를 켜 두었는지. 꺼져 있으면 GPS 버튼 대신 켜기 버튼만 보인다.
-  final bool gps;
   final VoidCallback onLocate;
-  final VoidCallback onGpsOff;
-  final VoidCallback onGpsOn;
+  final VoidCallback onOff;
   final bool locating;
 
   /// 위치를 받는 중인지, 그리고 지도가 따라 움직이는 중인지.
@@ -2472,22 +2508,7 @@ class _GpsButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final blue = AppColors.dark ? const Color(0xFF6FAEFF) : MapPainter.meColor;
-    final word = TextStyle(fontSize: 13, height: 1.2, fontWeight: FontWeight.w700, color: AppColors.ink);
-    Widget cell(String key, String tip, VoidCallback? f, double height, Widget child, {Color? fill}) => Tooltip(
-      message: tip,
-      child: Material(
-        color: fill ?? Colors.transparent,
-        child: InkWell(
-          key: Key(key),
-          onTap: f,
-          child: SizedBox(
-            width: 48,
-            height: height,
-            child: Center(child: child),
-          ),
-        ),
-      ),
-    );
+    final on = tracking || locating;
     return Material(
       key: const Key('gps-controls'),
       color: AppColors.card,
@@ -2498,46 +2519,59 @@ class _GpsButtons extends StatelessWidget {
       ),
       child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.1,
-        child: gps
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  cell(
-                    'my-location',
-                    '현재 위치',
-                    locating ? null : onLocate,
-                    48,
-                    locating
-                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : Icon(
-                            tracking ? Icons.my_location : Icons.location_searching,
-                            size: 22,
-                            color: following
-                                ? (AppColors.dark ? const Color(0xFF0E141B) : Colors.white)
-                                : (tracking ? blue : AppColors.ink),
-                          ),
-                    fill: following ? blue : null,
+        child: SizedBox(
+          height: 48,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                toggled: on,
+                label: 'GPS',
+                excludeSemantics: true,
+                child: InkWell(
+                  key: const Key('gps-switch'),
+                  onTap: on ? onOff : onLocate,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(
+                      children: [
+                        Text(
+                          'GPS',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
+                        ),
+                        const SizedBox(width: 8),
+                        SquareSwitch(value: on, color: blue),
+                      ],
+                    ),
                   ),
-                  Container(width: 1, height: 48, color: AppColors.line),
-                  cell(
-                    'gps-off',
-                    'GPS 끄기',
-                    onGpsOff,
-                    48,
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text('GPS', style: word.copyWith(fontSize: 12)),
-                          Icon(Icons.close, size: 15, color: AppColors.ink),
-                        ],
+                ),
+              ),
+              // 켜 두면 옆에 조준 버튼: 지도를 밀어 벗어났을 때 내 위치로 돌아온다.
+              if (on) ...[
+                Container(width: 1, color: AppColors.line),
+                Tooltip(
+                  message: '현재 위치',
+                  child: InkWell(
+                    key: const Key('my-location'),
+                    onTap: locating ? null : onLocate,
+                    child: SizedBox(
+                      width: 48,
+                      child: Center(
+                        child: locating
+                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                            : Icon(
+                                following ? Icons.my_location : Icons.location_searching,
+                                size: 22,
+                                color: following ? blue : AppColors.ink,
+                              ),
                       ),
                     ),
                   ),
-                ],
-              )
-            : cell('gps-on', 'GPS 켜기', onGpsOn, 48, Text('GPS\n켜기', textAlign: TextAlign.center, style: word)),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -2831,7 +2865,7 @@ class _RegionCard extends StatelessWidget {
                                     style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
                                   ),
                                 ),
-                                Switch(key: const Key('detail-switch'), value: detailed!, onChanged: onDetail),
+                                SquareSwitch(key: const Key('detail-switch'), value: detailed!, onChanged: onDetail),
                               ],
                             ),
                             if (detailHint.isNotEmpty)
@@ -3219,6 +3253,16 @@ class _Visit {
   /// 방문 날짜와 메모.
   VisitNote note = const VisitNote();
 
+  /// 지도에 칠한 색. 다녀온 곳이 아니면 null.
+  Color? color;
+
+  /// 꽉 찬 색인지(안쪽 일부만 다녀왔으면 false).
+  bool full = true;
+  bool hasPhoto = false;
+
+  /// 바로 안쪽에서 다녀온 곳 이름(칠곡군이면 왜관읍, 석적읍).
+  List<String> inside = const [];
+
   /// 묶음 이름을 뺀 상위 지역(같은 줄에 옅게)
   String get rest => parent.startsWith(topName) ? parent.substring(topName.length).trim() : parent;
 }
@@ -3231,6 +3275,8 @@ class _VisitSheet extends StatefulWidget {
     required this.loadAll,
     required this.tops,
     required this.search,
+    required this.shapes,
+    required this.photos,
     required this.scope,
     required this.topUnit,
     required this.levels,
@@ -3246,6 +3292,10 @@ class _VisitSheet extends StatefulWidget {
   final Future<List<_Visit>> Function() loadAll;
   final Future<Map<String, List<int>>> Function() tops;
   final Future<List<_Visit>> Function(String q) search;
+
+  /// 작은 지도에 쓸 모양(바탕, 다녀온 곳마다).
+  final Future<(List<RegionShape>, Map<String, RegionShape>)> Function(String top, List<_Visit> rows) shapes;
+  final PhotoStore? photos;
   final String scope;
   final String topUnit;
 
@@ -3401,6 +3451,7 @@ class _VisitSheetState extends State<_VisitSheet> {
               : (_unv ? _unvisited : (_every ? _everything : _visits)),
           builder: (context, snap) {
             final data = snap.data;
+            if (_mode == 1 && !searching && data != null) _seenRows = data;
             final all = searching ? data : data?.where((v) => _top == null || v.top == _top).toList();
             final list = searching
                 ? data
@@ -3589,19 +3640,10 @@ class _VisitSheetState extends State<_VisitSheet> {
                                             const TextSpan(text: ' 남음'),
                                           ],
                                         )
-                                      : TextSpan(
-                                          // 단위는 바로 위 탭에 있으므로 되풀이하지 않는다.
-                                          text: total > 0
-                                              ? '${_top == null ? '' : '$name $label '}${commas(total)}곳 중 '
-                                              : '$name $label ',
-                                          children: [
-                                            TextSpan(
-                                              text: '${commas(n)}곳',
-                                              style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.ink),
-                                            ),
-                                            TextSpan(text: total > 0 ? ' 방문 ${percent(n, total)}'.trimRight() : ' 방문'),
-                                          ],
-                                        ),
+                                      // 단위는 바로 위 탭에 있으므로 되풀이하지 않는다. 하나만 골랐으면 묶음 줄에 수가 있다.
+                                      : _top != null && !_dated
+                                      ? const TextSpan()
+                                      : _countSpan(n, total),
                                   style: TextStyle(fontSize: 15.5, color: AppColors.ink),
                                 ),
                               ),
@@ -3712,7 +3754,7 @@ class _VisitSheetState extends State<_VisitSheet> {
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (entries[i - 1] is _Visit) const Divider(indent: 20),
+              if (entries[i - 1] is _Visit) const Divider(indent: 64),
               _row(e, e.parent, status: _statusOf(e)),
             ],
           );
@@ -3791,67 +3833,212 @@ class _VisitSheetState extends State<_VisitSheet> {
     );
   }
 
-  /// 지명은 첫 줄, 상위 주소는 그 아래, 오른쪽에는 한 가지 정보만(길면 셋째 줄로). 별은 늘 오른쪽 끝.
-  Widget _row(_Visit v, String sub, {String status = ''}) => InkWell(
-    onTap: () => Navigator.pop(context, v.code),
-    child: Container(
-      constraints: const BoxConstraints(minHeight: 56),
-      padding: const EdgeInsets.fromLTRB(20, 10, 4, 10),
-      alignment: Alignment.centerLeft,
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  v.name,
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.ink, height: 1.3),
+  /// 다녀온 곳 목록의 자료(작은 지도와 묶음 수는 거르기와 상관없이 이것으로 센다).
+  List<_Visit> _seenRows = const [];
+  final _shapes = <String, Future<(List<RegionShape>, Map<String, RegionShape>)>>{};
+
+  /// 머리글과 같은 모양의 수: 굵은 다녀온 수, 전체 수, 비율.
+  TextSpan _countSpan(int n, int total) {
+    final pct = total > 0 ? percent(n, total) : '';
+    return TextSpan(
+      style: TextStyle(fontSize: 16, color: AppColors.ink, fontFeatures: const [FontFeature.tabularFigures()]),
+      children: [
+        TextSpan(
+          text: commas(n),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+        ),
+        TextSpan(text: total > 0 ? ' / ${commas(total)}' : '곳'),
+        if (pct.isNotEmpty)
+          TextSpan(
+            text: '   $pct',
+            style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.tint),
+          ),
+      ],
+    );
+  }
+
+  String _names(List<String> names) =>
+      names.length <= 3 ? names.join(', ') : '${names.take(2).join(', ')} 외 ${commas(names.length - 2)}곳';
+
+  /// 줄 앞의 네모: 넣은 사진, 없으면 지도에 칠한 색. 안쪽 일부만 다녀온 곳은 지도처럼 옅은 색에 테두리.
+  Widget _mark(_Visit v) {
+    const side = 32.0;
+    final photos = widget.photos, c = v.color;
+    Widget box(Color? fill, Color edge) => Container(
+      width: side,
+      height: side,
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: edge, width: 1.5),
+      ),
+    );
+    if (c == null) return box(null, AppColors.landEdge);
+    final plain = v.full ? box(c, c) : box(Color.lerp(AppColors.card, c, 0.35), c);
+    if (!v.hasPhoto || photos == null) return plain;
+    return ListenableBuilder(
+      listenable: photos,
+      builder: (_, _) {
+        final image = photos.imageFor(_favKey(v));
+        return image == null
+            ? plain
+            : ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: SizedBox.square(
+                  dimension: side,
+                  child: RawImage(image: image, fit: BoxFit.cover),
                 ),
-                if (sub.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(sub, style: TextStyle(fontSize: 14, color: AppColors.muted, height: 1.35)),
+              );
+      },
+    );
+  }
+
+  /// 앞에 색(사진), 지명 바로 옆에 상위 주소나 안쪽에서 다녀온 곳 이름, 그 아래 날짜와 메모. 별은 오른쪽 끝.
+  Widget _row(_Visit v, String sub, {String status = ''}) {
+    // 안쪽 이름이 보이면 '읍면동 2곳' 같은 수는 되풀이하지 않는다.
+    final named = v.inside.isNotEmpty && !status.startsWith('리 ');
+    final right = named ? '' : status;
+    final below = [
+      if (v.inside.isNotEmpty) _names(v.inside),
+      if (!v.note.isEmpty) [v.note.shortDate, v.note.memo.replaceAll('\n', ' ')].where((t) => t.isNotEmpty).join('  '),
+      if (_long(right)) right,
+    ];
+    return InkWell(
+      onTap: () => Navigator.pop(context, v.code),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 52),
+        padding: const EdgeInsets.fromLTRB(20, 6, 4, 6),
+        alignment: Alignment.centerLeft,
+        child: Row(
+          children: [
+            if (v.color != null || _every && !widget.autofocus) ...[_mark(v), const SizedBox(width: 12)],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        v.name,
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.ink, height: 1.3),
+                      ),
+                      if (sub.isNotEmpty)
+                        Text(sub, style: TextStyle(fontSize: 14, color: AppColors.muted, height: 1.35)),
+                    ],
                   ),
-                if (!v.note.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      [v.note.shortDate, v.note.memo.replaceAll('\n', ' ')].where((t) => t.isNotEmpty).join('  '),
+                  for (final t in below)
+                    Text(
+                      t,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 14.5, color: AppColors.ink, height: 1.35),
+                      style: TextStyle(fontSize: 14.5, color: AppColors.ink, height: 1.4),
                     ),
-                  ),
-                if (_long(status))
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(status, style: TextStyle(fontSize: 14, color: AppColors.tint, height: 1.35)),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-          if (status.isNotEmpty && !_long(status))
-            Padding(
-              padding: const EdgeInsets.only(left: 12),
-              child: Text(status, style: TextStyle(fontSize: 15, color: AppColors.ink)),
+            if (right.isNotEmpty && !_long(right))
+              Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: Text(right, style: TextStyle(fontSize: 14.5, color: AppColors.ink)),
+              ),
+            // 별을 누르면 즐겨찾기만 바뀐다(방문 기록은 그대로). 전체와 안 가 본 곳에서는 맨 위로 모인다.
+            IconButton(
+              tooltip: _isFav(v) ? '즐겨찾기 해제' : '즐겨찾기 추가',
+              visualDensity: VisualDensity.compact,
+              onPressed: () async {
+                final was = _isFav(v);
+                await _prefs.toggleFavorite(_favKey(v));
+                if (!mounted) return;
+                setState(() => was && _favOnly ? _unstarred.add(v.code) : _unstarred.remove(v.code));
+              },
+              icon: Icon(
+                _isFav(v) ? Icons.star : Icons.star_border,
+                color: _isFav(v) ? AppColors.tint : AppColors.muted,
+              ),
             ),
-          // 별을 누르면 즐겨찾기만 바뀐다(방문 기록은 그대로). 전체와 안 가 본 곳에서는 맨 위로 모인다.
-          IconButton(
-            tooltip: _isFav(v) ? '즐겨찾기 해제' : '즐겨찾기 추가',
-            onPressed: () async {
-              final was = _isFav(v);
-              await _prefs.toggleFavorite(_favKey(v));
-              if (!mounted) return;
-              setState(() => was && _favOnly ? _unstarred.add(v.code) : _unstarred.remove(v.code));
-            },
-            icon: Icon(_isFav(v) ? Icons.star : Icons.star_border, color: _isFav(v) ? AppColors.tint : AppColors.muted),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
+
+  /// 시도나 나라 하나의 작은 지도. 다녀온 곳만 지도와 같은 색(사진)으로 채운다.
+  Widget _mini(String top, List<_Visit> rows) {
+    const side = 84.0;
+    final shapes = _shapes['$top/$_level'] ??= widget.shapes(top, rows);
+    return SizedBox.square(
+      dimension: side,
+      child: FutureBuilder(
+        future: shapes,
+        builder: (context, snap) {
+          final d = snap.data;
+          if (d == null || d.$1.isEmpty) return const SizedBox.shrink();
+          final photos = widget.photos;
+          Widget map() => MiniMap(
+            size: side,
+            base: d.$1,
+            fills: [
+              for (final v in rows)
+                if (d.$2[v.code] case final shape?)
+                  MiniFill(
+                    shape,
+                    v.color ?? _prefs.accent.color,
+                    full: v.full,
+                    photo: v.hasPhoto ? photos?.imageFor(_favKey(v)) : null,
+                  ),
+            ],
+          );
+          return photos == null ? map() : ListenableBuilder(listenable: photos, builder: (_, _) => map());
+        },
+      ),
+    );
+  }
+
+  /// 다녀온 곳의 묶음 머리: 작은 지도, 이름, 몇 곳 중 몇 곳. 접으면 다녀온 곳 이름이 모두 나온다.
+  Widget _seenHeader(String top, String name, int total, bool shut) {
+    final rows = _seenRows.where((v) => v.top == top && v.level == _level).toList();
+    return Material(
+      color: AppColors.paper,
+      child: InkWell(
+        key: Key('group-$top'),
+        onTap: _top != null
+            ? null
+            : () => setState(() => _folded.contains(top) ? _folded.remove(top) : _folded.add(top)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
+          child: Row(
+            children: [
+              _mini(top, rows),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      style: TextStyle(fontSize: 18, height: 1.3, fontWeight: FontWeight.w700, color: AppColors.ink),
+                    ),
+                    Text.rich(_countSpan(rows.length, total)),
+                    if (shut)
+                      Text(
+                        keepWords(rows.map((v) => v.name).join(', ')),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 14.5, height: 1.4, color: AppColors.ink),
+                      ),
+                  ],
+                ),
+              ),
+              if (_top == null) Icon(shut ? Icons.expand_more : Icons.expand_less, size: 22, color: AppColors.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   /// 전체 목록에서는 다녀온 곳에 '방문'(또는 리 1/12 같은 상태)을 붙여 안 가 본 곳과 구별한다.
   String _statusOf(_Visit v) => _every && _seen.contains(v.code) && v.status.isEmpty ? '방문' : v.status;
@@ -3870,7 +4057,7 @@ class _VisitSheetState extends State<_VisitSheet> {
   final _folded = <String>{};
 
   /// 묶음 줄: 이름, 오른쪽에 'N곳 중 k곳 x%'(안 가 본 곳은 'm곳 남음'). 누르면 접고 편다.
-  /// 접힌 다녀온 곳 묶음은 아래에 다녀온 곳 이름 몇 개를 옅게 남긴다.
+  /// 다녀온 곳 목록은 [_seenHeader]를 쓴다.
   Widget _groupHeader(String top, String name, List<_Visit> rows, int total, bool shut) {
     final n = _every ? rows.where((v) => _seen.contains(v.code)).length : rows.length;
     final right = _favOnly || (_every && n == 0)
@@ -3878,11 +4065,6 @@ class _VisitSheetState extends State<_VisitSheet> {
         : _unv
         ? (total > n ? '${commas(n)}곳 남음  방문 ${percent(total - n, total)}'.trimRight() : '${commas(n)}곳 남음')
         : (total > 0 ? '${commas(total)}곳 중 ${commas(n)}곳  ${percent(n, total)}'.trimRight() : '${commas(n)}곳');
-    final preview = _mode == 1 && shut
-        ? (n <= 3
-              ? rows.map((v) => v.name).join(', ')
-              : '${rows.take(2).map((v) => v.name).join(', ')} 외 ${commas(n - 2)}곳')
-        : '';
     final muted = TextStyle(fontSize: 14, color: AppColors.muted);
     return Material(
       color: AppColors.paper,
@@ -3921,11 +4103,6 @@ class _VisitSheetState extends State<_VisitSheet> {
                   Icon(shut ? Icons.expand_more : Icons.expand_less, size: 20, color: AppColors.muted),
                 ],
               ),
-              if (preview.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2, right: 24),
-                  child: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: muted),
-                ),
             ],
           ),
         ),
@@ -3962,25 +4139,30 @@ class _VisitSheetState extends State<_VisitSheet> {
     for (final MapEntry(key: top, value: rows) in byTop.entries) {
       final first = rows.first;
       // 나라 탭처럼 묶음과 줄이 같은 곳이면 묶음 줄을 따로 두지 않는다(일본 아래 다시 일본).
-      final header = _top == null && !(rows.length == 1 && first.code == top);
+      final header = (_top == null || _mode == 1) && !(rows.length == 1 && first.code == top);
       final total = (totals[top]?.length ?? 0) > _level ? totals[top]![_level] : 0;
       // 이름으로 거르는 중에는 접힌 묶음도 잠시 펼쳐 보인다(거르기를 지우면 원래대로).
-      final shut = header && !filtering && (_closedByDefault ? !_open.contains(top) : _folded.contains(top));
+      final shut =
+          header && _top == null && !filtering && (_closedByDefault ? !_open.contains(top) : _folded.contains(top));
       if (header) {
-        entries.add(() => _groupHeader(top, first.topName, rows, total, shut));
+        entries.add(
+          () => _mode == 1
+              ? _seenHeader(top, first.topName, total, shut)
+              : _groupHeader(top, first.topName, rows, total, shut),
+        );
       }
       if (shut) continue;
       for (var i = 0; i < rows.length; i++) {
         final v = rows[i];
         final divider = i > 0 || (!header && entries.isNotEmpty);
         // 상위 주소는 묶음 이름을 뺀 나머지(성주군). 묶음이 없거나 하나만 골랐으면 전체 경로.
-        final sub = v.code == v.top ? '' : (_top == null ? v.rest : v.parent);
+        final sub = v.code == v.top ? '' : (header ? v.rest : v.parent);
         entries.add(
           () => divider
               ? Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Divider(indent: 20),
+                    Divider(indent: v.color == null && !_every ? 20 : 64),
                     _row(v, sub, status: _statusOf(v)),
                   ],
                 )

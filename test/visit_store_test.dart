@@ -1,9 +1,10 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart' show Key, Scrollable, Switch;
+import 'package:material_ui/material_ui.dart' show Key, Scrollable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:travel_color_map/core/widgets/square_switch.dart';
 import 'package:travel_color_map/app.dart';
 import 'package:travel_color_map/features/settings/settings_screen.dart';
 import 'package:travel_color_map/features/guide/tour.dart';
@@ -85,7 +86,9 @@ void main() {
       scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first,
     );
     tester
-        .widget<Switch>(find.descendant(of: find.byKey(const Key('exit-once')), matching: find.byType(Switch)))
+        .widget<SquareSwitch>(
+          find.descendant(of: find.byKey(const Key('exit-once')), matching: find.byType(SquareSwitch)),
+        )
         .onChanged!(true);
     await tester.pump(const Duration(milliseconds: 500));
     expect(MapPrefs.current.exitOnce, isTrue);
@@ -112,13 +115,25 @@ void main() {
     expect(find.byKey(const Key('tour')), findsOneWidget);
     final total = Tour.steps.length;
     expect(find.text('1 / $total'), findsOneWidget);
+    var big = false;
     for (var i = 1; i < total; i++) {
       await tester.tap(find.byKey(const Key('tour-next')));
       for (var k = 0; k < 30 && find.text('${i + 1} / $total').evaluate().isEmpty; k++) {
         await wait(10);
       }
       expect(find.text('${i + 1} / $total'), findsOneWidget, reason: '$i');
+      if (Tour.instance.current.target == const Key('photo-thumb')) {
+        // 안내 중에도 사진을 눌러 크게 보고, 다시 눌러 돌아온다
+        await tester.tapAt(tester.getCenter(find.byKey(const Key('photo-thumb'))));
+        await tester.pump();
+        expect(find.byKey(const Key('tour-photo')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('tour-photo')));
+        await tester.pump();
+        expect(find.byKey(const Key('tour-photo')), findsNothing);
+        big = true;
+      }
     }
+    expect(big, isTrue);
     expect(find.text('마치기'), findsOneWidget);
     await tester.tap(find.byKey(const Key('tour-next')));
     await wait(10);

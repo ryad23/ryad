@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/square_switch.dart';
 
 /// 지금 보이는 지도로 공유할 그림을 만든다.
 /// 위에 제목과 방문 수 한 줄, 아래에 지도, 맨 아래 오른쪽에 앱 이름과 날짜를 작게 둔다.
@@ -166,7 +167,7 @@ class _SharePreviewSheetState extends State<SharePreviewSheet> {
           Expanded(
             child: Text(label, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
           ),
-          Switch(value: value, onChanged: onChanged),
+          SquareSwitch(value: value, onChanged: onChanged),
         ],
       ),
     ),

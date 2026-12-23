@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/region.dart';
@@ -46,6 +48,20 @@ class Tour extends ChangeNotifier {
   final fill = <String>{};
   final partial = <String>{};
 
+  /// 안내용 사진을 넣어 보이는 곳. 저장하지 않고, 안내가 끝나면 내려놓는다.
+  String? _photoKey;
+  ui.Image? _photo;
+  ui.Image? photoOf(String key) => active && key == _photoKey ? _photo : null;
+  ui.Image? get photo => _photo;
+
+  Future<void> _loadPhoto() async {
+    if (_photo != null) return;
+    final raw = await rootBundle.load('assets/guide/sample.jpg');
+    final codec = await ui.instantiateImageCodec(raw.buffer.asUint8List(raw.offsetInBytes, raw.lengthInBytes));
+    _photo = (await codec.getNextFrame()).image;
+    codec.dispose();
+  }
+
   bool active = false;
   int step = 0;
 
@@ -67,10 +83,20 @@ class Tour extends ChangeNotifier {
     const TourStep(home: 0, target: Key('photo-button'), title: '사진으로 채우기', body: '여러 장 넣을 수 있고, 첫 장이 지도에 보여요.'),
     TourStep(
       home: 0,
+      target: const Key('photo-thumb'),
+      title: '사진을 누르면 커져요',
+      body: '지금 눌러 보세요.',
+      before: (t) async {
+        await t._loadPhoto();
+        t._demo(fill: {'korea:11110'}, photo: 'korea:11110');
+      },
+    ),
+    TourStep(
+      home: 0,
       target: const Key('visit-note'),
       title: '날짜와 메모',
       body: '사진을 넣으면 찍은 날짜가 저절로 적혀요.',
-      before: (t) async => t._demo(fill: {'korea:11110'}),
+      before: (t) async => t._demo(fill: {'korea:11110'}, photo: 'korea:11110'),
     ),
     TourStep(
       home: 0,
@@ -82,7 +108,7 @@ class Tour extends ChangeNotifier {
         await t.pages[RegionScope.korea]?.tourShow(code: 'H1111053000');
       },
     ),
-    const TourStep(home: 0, target: Key('gps-controls'), title: '현재 위치', body: '누르면 지도가 따라와요. 끌 때는 GPS X를 눌러요.'),
+    const TourStep(home: 0, target: Key('gps-controls'), title: '현재 위치', body: '켜면 지도가 내 위치를 따라와요. 다시 누르면 꺼져요.'),
     const TourStep(home: 0, target: Key('region-find'), title: '지역 찾기', body: '해운대처럼 이름 일부만 써도 돼요.'),
     const TourStep(home: 0, target: Key('visit-list'), title: '다녀온 곳 목록', body: '안 가 본 곳과 즐겨찾기도 여기서 봐요.'),
     TourStep(
@@ -106,7 +132,8 @@ class Tour extends ChangeNotifier {
 
   TourStep get current => steps[step];
 
-  void _demo({Set<String> fill = const {}, Set<String> partial = const {}}) {
+  void _demo({Set<String> fill = const {}, Set<String> partial = const {}, String? photo}) {
+    _photoKey = photo;
     this.fill
       ..clear()
       ..addAll(fill);
@@ -159,6 +186,7 @@ class Tour extends ChangeNotifier {
     }
     homeTab = 0;
     notifyListeners();
+    _photo = null;
     MapPrefs.current.setGuideSeen(true);
   }
 }
@@ -249,6 +277,7 @@ class _TourOverlayState extends State<TourOverlay> with WidgetsBindingObserver {
     }
     setState(() {
       if (_tour.moving || !_tour.active) {
+        _big = false;
         _target = null;
         _measured = -1;
         _shown = -1;
@@ -304,6 +333,33 @@ class _TourOverlayState extends State<TourOverlay> with WidgetsBindingObserver {
     });
   }
 
+  bool _big = false;
+  void _openPhoto() => setState(() => _big = _tour.photo != null);
+
+  /// 안내용 사진을 화면 가득. 실제 사진 화면처럼 검은 바탕이고, 닫기나 사진을 누르면 돌아온다.
+  Widget _bigPhoto() => Positioned.fill(
+    child: GestureDetector(
+      key: const Key('tour-photo'),
+      onTap: () => setState(() => _big = false),
+      child: ColoredBox(
+        color: Colors.black,
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: RawImage(image: _tour.photo, fit: BoxFit.contain),
+              ),
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Icon(Icons.close, color: Colors.white, semanticLabel: '닫기'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     if (!_tour.active) return const SizedBox.shrink();
@@ -320,7 +376,11 @@ class _TourOverlayState extends State<TourOverlay> with WidgetsBindingObserver {
           Positioned.fill(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () {},
+              onTapUp: (d) {
+                // 사진 단계에서는 밝은 곳의 사진을 실제처럼 눌러 크게 볼 수 있다.
+                if (!ready || _tour.current.target != const Key('photo-thumb')) return;
+                if (t?.contains(d.localPosition) ?? false) _openPhoto();
+              },
               child: CustomPaint(
                 painter: _ScrimPainter(hole: ready ? t : null, above: above, gap: gap),
               ),
@@ -341,6 +401,7 @@ class _TourOverlayState extends State<TourOverlay> with WidgetsBindingObserver {
                 onSkip: _tour.end,
               ),
             ),
+          if (_big && _tour.photo != null) _bigPhoto(),
         ],
       ),
     );

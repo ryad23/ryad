@@ -8,6 +8,7 @@ import '../../core/storage/photo_store.dart';
 import '../../core/storage/visit_store.dart';
 import '../../core/text/korean.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/square_switch.dart';
 import '../guide/tour.dart';
 
 /// 설정. 같은 종류의 항목은 카드 없이 줄을 맞춰 나열한다.
@@ -248,7 +249,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: '지도에 사진 표시',
                   subtitle: prefs.showPhotos ? null : '사진은 기록에 남아요.',
                   onTap: () => prefs.setShowPhotos(!prefs.showPhotos),
-                  trailing: Switch(value: prefs.showPhotos, onChanged: prefs.setShowPhotos),
+                  trailing: SquareSwitch(value: prefs.showPhotos, onChanged: prefs.setShowPhotos),
                 ),
                 const _Section('기록'),
                 _Row(
@@ -301,7 +302,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: '뒤로 가기',
                   subtitle: prefs.exitOnce ? '한 번 눌러 닫기' : '두 번 눌러 닫기',
                   onTap: () => prefs.setExitOnce(!prefs.exitOnce),
-                  trailing: Switch(value: prefs.exitOnce, onChanged: prefs.setExitOnce),
+                  trailing: SquareSwitch(value: prefs.exitOnce, onChanged: prefs.setExitOnce),
                 ),
                 _Row(
                   key: const Key('guide-again'),
