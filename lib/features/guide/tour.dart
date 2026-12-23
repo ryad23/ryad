@@ -87,7 +87,7 @@ class Tour extends ChangeNotifier {
         await t.pages[RegionScope.korea]?.tourShow(code: 'H1111053000');
       },
     ),
-    const TourStep(home: 0, target: Key('my-location'), title: '현재 위치', body: '누를 때만 위치를 확인해요. 설정에서 끌 수 있어요.'),
+    const TourStep(home: 0, target: Key('gps-controls'), title: '현재 위치', body: '누르면 움직이는 대로 따라가요. X를 누르면 꺼져요.'),
     const TourStep(home: 0, target: Key('region-find'), title: '지역 찾기', body: '사직동, 해운대처럼 이름 일부만 써도 돼요.'),
     const TourStep(home: 0, target: Key('visit-list'), title: '다녀온 곳', body: '시도별로 다녀온 곳을 확인하세요. 별을 누르면 즐겨찾기예요.'),
     const TourStep(home: 0, target: Key('share-map'), title: '지도 공유', body: '공유할 범위를 지도에서 맞추세요.'),

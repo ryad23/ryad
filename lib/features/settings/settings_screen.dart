@@ -174,13 +174,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   trailing: Switch(value: prefs.showPhotos, onChanged: prefs.setShowPhotos),
                 ),
                 _Row(
-                  key: const Key('show-location'),
-                  title: '현재 위치',
-                  subtitle: prefs.showLocation ? '버튼을 누를 때만 확인' : '사용 안 함',
-                  onTap: () => prefs.setShowLocation(!prefs.showLocation),
-                  trailing: Switch(value: prefs.showLocation, onChanged: prefs.setShowLocation),
-                ),
-                _Row(
                   key: const Key('records'),
                   title: '기록 삭제',
                   subtitle:

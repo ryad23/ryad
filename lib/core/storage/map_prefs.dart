@@ -139,13 +139,13 @@ class MapPrefs extends ChangeNotifier {
     await _prefs?.setBool(_photosKey, on);
   }
 
-  /// 지도에 현재 위치 버튼을 둘지. 끄면 버튼과 점이 사라지고 위치를 묻지 않는다.
+  /// 지도의 GPS를 쓸지(지도 화면에서 끄고 켠다). 끄면 GPS 버튼과 점이 사라지고 위치를 묻지 않는다.
   bool get showLocation => _showLocation;
 
   Future<void> setShowLocation(bool on) async {
     if (on == _showLocation) return;
     _showLocation = on;
-    if (!on) MyLocation.instance.clear();
+    if (!on) MyLocation.instance.stop();
     notifyListeners();
     await _prefs?.setBool(_locationKey, on);
   }

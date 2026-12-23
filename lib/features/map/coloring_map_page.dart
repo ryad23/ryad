@@ -246,6 +246,7 @@ class _ColoringMapPageState extends State<ColoringMapPage>
     _prefs.removeListener(_onPrefs);
     Tour.instance.removeListener(_onTour);
     _me.removeListener(_onMe);
+    _me.setViewer(this, false);
     if (Tour.instance.pages[widget.scope] == this) Tour.instance.pages.remove(widget.scope);
     _fly.dispose();
     _transform.dispose();
@@ -280,18 +281,76 @@ class _ColoringMapPageState extends State<ColoringMapPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _me.dropIfOld();
+    // 앱을 안 보는 동안에는 위치를 받지 않는다.
+    if (state == AppLifecycleState.resumed) _me.setFront(true);
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) _me.setFront(false);
   }
 
   final _me = MyLocation.instance;
 
-  void _onMe() {
-    if (mounted) setState(() {});
+  /// 이 지도가 지금 화면에 보이는지(다른 하단 탭을 보면 false).
+  bool _visible = false;
+
+  /// 움직이는 대로 지도를 옮기는 중. 손으로 지도를 밀면 멈추고, GPS 버튼을 다시 누르면 이어진다.
+  bool _follow = false;
+
+  /// GPS가 고른 지역. 그대로 골라져 있으면 다른 지역으로 넘어갈 때 함께 바뀐다.
+  String? _meCode;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _visible = Visibility.of(context);
+    _me.setViewer(this, _visible);
   }
 
-  /// 현재 위치를 한 번 확인해 점을 찍고, 지금 탭의 단위로 그곳을 고른다. 칠하지는 않는다.
+  void _onMe() {
+    if (!mounted) return;
+    if (!_me.tracking) {
+      _follow = false;
+      _meCode = null;
+    }
+    if (!_visible) return;
+    setState(() {});
+    if (_follow && !_me.busy) _followMe();
+  }
+
+  Offset? _meAt() {
+    final fix = _me.fix, size = _viewSize, map = _map;
+    if (fix == null || size == null || map == null) return null;
+    return MapFit(size, map.size).toLocal(GeoProjection.toMap(widget.scope, fix.lat, fix.lon));
+  }
+
+  void _centerMe(double zoom) {
+    final p = _meAt();
+    if (p != null) _flyTo(_viewAt(p, zoom, anchorY: _selected == null ? 0.5 : 0.38));
+  }
+
+  /// 움직인 만큼 지도를 옮기고, 다른 지역으로 넘어갔으면 고른 곳도 바꾼다.
+  Future<void> _followMe() async {
+    final fix = _me.fix;
+    if (fix == null) return;
+    final code = await _codeAt(fix);
+    if (!mounted || !_follow || _me.fix != fix) return;
+    if (code != null && code != _meCode) {
+      if (_selected != null && _selected!.code == _meCode) {
+        final shape = _shapeOf(code);
+        if (shape != null) setState(() => _selected = shape);
+      }
+      _meCode = code;
+    }
+    _centerMe(_zoom.value);
+  }
+
+  Future<void> _gpsOn() async {
+    await _prefs.setShowLocation(true);
+    if (mounted) await _locate();
+  }
+
+  /// GPS 버튼: 현재 위치로 가서 그곳을 고르고(칠하지는 않는다), 그때부터 움직이는 대로 따라간다.
   Future<void> _locate() async {
-    final r = await _me.locate();
+    _follow = false;
+    final r = await _me.start();
     if (r == null || !mounted) return;
     void say(String text, [String? action, Future<void> Function()? run]) {
       ScaffoldMessenger.of(context)
@@ -321,12 +380,18 @@ class _ColoringMapPageState extends State<ColoringMapPage>
     if (fix == null) return;
     final code = await _codeAt(fix);
     if (!mounted) return;
-    if (code != null) return _goTo(code);
-    if (widget.scope == RegionScope.korea) return say('지금은 국내 지도 밖에 있어요.');
-    final size = _viewSize, map = _map;
-    if (size == null || map == null) return;
-    final p = GeoProjection.toMap(widget.scope, fix.lat, fix.lon);
-    _flyTo(_viewAt(MapFit(size, map.size).toLocal(p), math.max(_zoom.value, 4)));
+    if (code == null && widget.scope == RegionScope.korea) return say('지금은 국내 지도 밖에 있어요.');
+    var zoom = math.max(_zoom.value, 4.0);
+    if (code != null) {
+      await _goTo(code);
+      if (!mounted || !_me.tracking) return;
+      if (_selected != null) zoom = _zoomFor(_selected!.bounds) ?? zoom;
+    }
+    setState(() {
+      _meCode = code;
+      _follow = true;
+    });
+    _centerMe(zoom);
   }
 
   /// 그 위치가 든 지역(지금 탭의 단위). 바닷가나 거친 경계 때문에 살짝 벗어났으면 몇 km 안의 가까운 곳.
@@ -351,6 +416,8 @@ class _ColoringMapPageState extends State<ColoringMapPage>
     var region = near(map);
     if (region == null) return null;
     if (l.detailAssetDir != null && l.autoDetail) {
+      if (_detailIndex == null) await _loadLayer(); // 켜자마자 누르면 아직 목록을 읽는 중이다
+      if (!mounted) return null;
       final only = l.detailCodesAsset == null ? null : _detailCodes[l.detailCodesAsset];
       for (var i = 0; i < 3; i++) {
         final c = region!.code;
@@ -1062,6 +1129,10 @@ class _ColoringMapPageState extends State<ColoringMapPage>
   void _onResize(Size old) {
     if (!mounted || _viewSize == null || _map == null) return;
     final sel = _selected;
+    if (_follow) {
+      _centerMe(_zoom.value);
+      return;
+    }
     if (sel != null) {
       _zoomToBounds(sel.bounds);
       return;
@@ -1077,12 +1148,19 @@ class _ColoringMapPageState extends State<ColoringMapPage>
   }
 
   /// 한 지역이 화면 위쪽에 크게 보이도록 이동한다(아래 판에 가리지 않게).
-  void _zoomToBounds(Rect b) {
+  /// 그 범위가 화면에 알맞게 차는 배율.
+  double? _zoomFor(Rect b) {
     final size = _viewSize, map = _map;
-    if (size == null || map == null) return;
+    if (size == null || map == null) return null;
     final fit = MapFit(size, map.size);
     final w = math.max(b.width * fit.scale, 1.0), h = math.max(b.height * fit.scale, 1.0);
-    final z = math.min(size.width * 0.7 / w, size.height * 0.45 / h).clamp(1.0, _l.maxZoom);
+    return math.min(size.width * 0.7 / w, size.height * 0.45 / h).clamp(1.0, _l.maxZoom);
+  }
+
+  void _zoomToBounds(Rect b) {
+    final size = _viewSize, map = _map, z = _zoomFor(b);
+    if (size == null || map == null || z == null) return;
+    final fit = MapFit(size, map.size);
     _flyTo(_viewAt(fit.toLocal(b.center), z, anchorY: 0.38));
   }
 
@@ -1104,6 +1182,7 @@ class _ColoringMapPageState extends State<ColoringMapPage>
   static const _dokdoRi = 'L4794025027';
 
   Future<void> _goTo(String code) async {
+    _follow = false; // 다른 곳을 찾아가면 따라가기를 멈춘다
     {
       final lv = _levelOf(code);
       var want = widget.layers.indexWhere((l) => l.level == lv);
@@ -1699,6 +1778,12 @@ class _ColoringMapPageState extends State<ColoringMapPage>
                                     minScale: 1,
                                     maxScale: _l.maxZoom,
                                     boundaryMargin: const EdgeInsets.all(double.infinity),
+                                    onInteractionUpdate: (d) {
+                                      // 한 손가락으로 밀면 따라가기를 멈춘다(두 손가락 확대는 그대로 따라간다).
+                                      if (_follow && d.pointerCount == 1 && d.focalPointDelta != Offset.zero) {
+                                        setState(() => _follow = false);
+                                      }
+                                    },
                                     child: LayoutBuilder(
                                       builder: (context, c) {
                                         final size = c.biggest;
@@ -1771,10 +1856,17 @@ class _ColoringMapPageState extends State<ColoringMapPage>
                             child: _ZoomButtons(
                               onIn: () => _zoomBy(1.8),
                               onOut: () => _zoomBy(1 / 1.8),
-                              onReset: () => _transform.value = Matrix4.identity(),
-                              onLocate: _prefs.showLocation ? _locate : null,
+                              onReset: () {
+                                if (_follow) setState(() => _follow = false);
+                                _transform.value = Matrix4.identity();
+                              },
+                              gps: _prefs.showLocation,
+                              onLocate: _locate,
+                              onGpsOff: () => _prefs.setShowLocation(false),
+                              onGpsOn: _gpsOn,
                               locating: _me.busy,
-                              located: _me.fix != null,
+                              tracking: _me.tracking,
+                              following: _follow,
                             ),
                           ),
                           if (sel != null)
@@ -2273,15 +2365,25 @@ class _ZoomButtons extends StatelessWidget {
     required this.onIn,
     required this.onOut,
     required this.onReset,
+    required this.gps,
     required this.onLocate,
+    required this.onGpsOff,
+    required this.onGpsOn,
     required this.locating,
-    required this.located,
+    required this.tracking,
+    required this.following,
   });
 
-  /// 현재 위치 버튼. 설정에서 껐으면 null(버튼 없음).
-  final VoidCallback? onLocate;
+  /// GPS를 켜 두었는지. 꺼져 있으면 GPS 버튼 대신 켜기 버튼만 보인다.
+  final bool gps;
+  final VoidCallback onLocate;
+  final VoidCallback onGpsOff;
+  final VoidCallback onGpsOn;
   final bool locating;
-  final bool located;
+
+  /// 위치를 받는 중인지, 그리고 지도가 따라 움직이는 중인지.
+  final bool tracking;
+  final bool following;
 
   final VoidCallback onIn;
   final VoidCallback onOut;
@@ -2320,42 +2422,76 @@ class _ZoomButtons extends StatelessWidget {
         ],
       ),
     );
-    if (onLocate == null) return zoom;
+    final blue = AppColors.dark ? const Color(0xFF6FAEFF) : MapPainter.meColor;
+    final word = TextStyle(fontSize: 13, height: 1.2, fontWeight: FontWeight.w700, color: AppColors.ink);
+    Widget cell(String key, String tip, VoidCallback? f, double height, Widget child, {Color? fill}) => Tooltip(
+      message: tip,
+      child: Material(
+        color: fill ?? Colors.transparent,
+        child: InkWell(
+          key: Key(key),
+          onTap: f,
+          child: SizedBox(
+            width: 48,
+            height: height,
+            child: Center(child: child),
+          ),
+        ),
+      ),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         zoom,
         const SizedBox(height: 8),
         Material(
-          key: const Key('my-location'),
+          key: const Key('gps-controls'),
           color: AppColors.card,
           clipBehavior: Clip.antiAlias,
           shape: shape,
-          child: locating
-              ? const SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: Center(
-                    child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-                  ),
-                )
-              : Tooltip(
-                  message: '현재 위치',
-                  child: InkWell(
-                    onTap: onLocate,
-                    child: SizedBox(
-                      width: 48,
-                      height: 48,
-                      child: Icon(
-                        located ? Icons.my_location : Icons.location_searching,
-                        size: 22,
-                        color: !located
-                            ? AppColors.ink
-                            : (AppColors.dark ? const Color(0xFF6FAEFF) : MapPainter.meColor),
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.1,
+            child: gps
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      cell(
+                        'my-location',
+                        '현재 위치',
+                        locating ? null : onLocate,
+                        48,
+                        locating
+                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                            : Icon(
+                                tracking ? Icons.my_location : Icons.location_searching,
+                                size: 22,
+                                color: following
+                                    ? (AppColors.dark ? const Color(0xFF0E141B) : Colors.white)
+                                    : (tracking ? blue : AppColors.ink),
+                              ),
+                        fill: following ? blue : null,
                       ),
-                    ),
-                  ),
-                ),
+                      div,
+                      cell(
+                        'gps-off',
+                        'GPS 끄기',
+                        onGpsOff,
+                        40,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('GPS', style: word.copyWith(fontSize: 12)),
+                              Icon(Icons.close, size: 15, color: AppColors.ink),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : cell('gps-on', 'GPS 켜기', onGpsOn, 48, Text('GPS\n켜기', textAlign: TextAlign.center, style: word)),
+          ),
         ),
       ],
     );
