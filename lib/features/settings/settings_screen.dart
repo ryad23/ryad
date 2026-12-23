@@ -152,9 +152,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       for (final k in store.visitedKeys) {
         final c = store.colorOf(k);
         if (c == null || c ~/ n != from ~/ n) continue;
-        // 새 기본 색과 겹치는 자리는 옛 기본 색 자리와 맞바꿔, 서로 다르던 색이 하나로 합쳐지지 않게 한다.
-        final slot = c % n == i % n ? from % n : (c % n == from % n ? i % n : c % n);
-        moved[k] = i ~/ n * n + slot;
+        moved[k] = i ~/ n * n + c % n;
       }
     }
     final count = plain.length + moved.length;
@@ -163,6 +161,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final old = AppColors.accents[from], next = AppColors.accents[i];
+    final sets = i ~/ n != from ~/ n; // 조합을 바꾸는 중이면 색이 아니라 조합 이름으로 묻는다
     final all = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -170,15 +169,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 6,
           children: [
-            _Dot(old.color),
-            Text(old.name),
+            if (!sets) _Dot(old.color),
+            Text(sets ? AppColors.accentSets[from ~/ n].name : old.name),
             Icon(Icons.arrow_forward, size: 20, color: AppColors.muted),
-            _Dot(next.color),
-            Text(next.name),
+            if (!sets) _Dot(next.color),
+            Text(sets ? AppColors.accentSets[i ~/ n].name : next.name),
           ],
         ),
         content: Text(
-          keepWords(moved.isEmpty ? '이미 칠한 곳도 바꿀까요?\n다른 색으로 칠한 곳은 그대로예요.' : '이미 칠한 곳도 바꿀까요?\n함께 쓰던 다른 색도 새 조합으로 바뀌어요.'),
+          keepWords(sets ? '이미 칠한 곳도 새 조합으로 바꿀까요?' : '이미 칠한 곳도 바꿀까요?\n다른 색으로 칠한 곳은 그대로예요.'),
           style: const TextStyle(height: 1.5),
         ),
         actionsOverflowDirection: VerticalDirection.down,
@@ -259,8 +258,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   key: const Key('accent-sets'),
                   title: '다른 색 조합',
                   onTap: () async {
-                    final i = await showColorSheet(context, selected: prefs.accentIndex);
-                    if (i != null && mounted) await _pickAccent(i);
+                    const n = AppColors.setSize;
+                    final s = await showColorSheet(context, selected: prefs.accentIndex ~/ n);
+                    // 새 조합에서도 같은 자리의 색을 기본으로 둔다. 다른 색은 위의 여섯 색에서 고른다.
+                    if (s != null && mounted) await _pickAccent(s * n + prefs.accentIndex % n);
                   },
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,

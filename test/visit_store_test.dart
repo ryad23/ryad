@@ -216,24 +216,24 @@ void main() {
     final store = await VisitStore.load();
     final prefs = await MapPrefs.load();
     await tester.pumpWidget(MaterialApp(home: SettingsScreen(store: store)));
-    Future<void> pick(int i, String apply) async {
+    Future<void> pick(int set, String apply) async {
       await tester.tap(find.byKey(const Key('accent-sets')));
       await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('${AppColors.accents[i].name} 색'));
+      await tester.tapAt(tester.getTopRight(find.byKey(Key('color-set-$set'))) + const Offset(-130, 12)); // 점 밖 빈 곳
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(Key(apply)));
       await tester.pumpAndSettle();
     }
 
-    await pick(8, 'accent-all'); // 맑은 날의 셋째 색
-    expect(prefs.accentIndex, 8);
+    await pick(1, 'accent-all');
+    expect(prefs.accentIndex, 6); // 같은 자리
     expect(store.colorOf('korea:11110'), isNull);
-    expect(store.colorOf('korea:26110'), 6); // 겹치는 자리는 맞바꾼다
+    expect(store.colorOf('korea:26110'), 8);
     expect(store.colorOf('korea:27110'), 9);
     expect(store.colorOf('korea:28110'), 20); // 다른 조합에서 따로 고른 색은 그대로
     await pick(0, 'accent-all');
     expect(store.colors, {'korea:26110': 2, 'korea:27110': 3, 'korea:28110': 20});
-    await pick(8, 'accent-new-only');
+    await pick(1, 'accent-new-only');
     expect(store.colors, {'korea:11110': 0, 'korea:26110': 2, 'korea:27110': 3, 'korea:28110': 20});
     expect((await VisitStore.load()).colors, store.colors);
   });

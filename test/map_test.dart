@@ -218,7 +218,11 @@ void main() {
       MapPrefs.resetForTest();
       prefs = MapPrefs.current;
     });
-    tearDown(() => tmp.deleteSync(recursive: true));
+    tearDown(() {
+      tmp.deleteSync(recursive: true);
+      // 앞 시험의 시계에 묶인 읽기를 다음 시험이 이어받으면 끝나지 않는다.
+      rootBundle.clear();
+    });
 
     Future<VisitStore> pumpKorea(WidgetTester tester, {Future<File?> Function()? pick}) async {
       final store = await VisitStore.load();
@@ -284,8 +288,11 @@ void main() {
       await tester.tap(find.byKey(const Key('more-colors')));
       await tester.pumpAndSettle();
       final sea = AppColors.accents[12];
-      await tester.tap(find.bySemanticsLabel('${sea.name} 색'));
+      await tester.tapAt(tester.getTopRight(find.byKey(const Key('color-set-2'))) + const Offset(-130, 12)); // 점 밖 빈 곳
       await tester.pumpAndSettle();
+      expect(store.colorOf('korea:11110'), 1); // 조합만 펼치고 색은 아직 그대로
+      await tester.tap(find.bySemanticsLabel('${sea.name} 색'));
+      await tester.pump();
       expect(store.colorOf('korea:11110'), 12);
       expect(find.bySemanticsLabel('${AppColors.accents[17].name} 색'), findsOneWidget); // 점도 그 조합으로 바뀐다
     });
@@ -457,6 +464,76 @@ void main() {
       expect(find.textContaining('리 14곳 모두 방문'), findsOneWidget);
       expect(painterFill(tester, 'H4182025000').amount, 1); // 다 다녀왔으면 꽉 찬 색
       expect(store.isVisited('korea:H4182025000'), isFalse); // 읍면 자체를 칠한 기록은 아니다
+    });
+
+    testWidgets('나라를 고르면 그 나라의 단계와 수로 바뀌고, 다시 켜도 남는다', (tester) async {
+      final prefs = (await tester.runAsync(MapPrefs.load))!;
+      final store = await VisitStore.load();
+      await store.toggle('world:USA-5');
+      await store.toggle('world:JPN-1-5'); // 간사이 안 오사카부
+      Future<void> open() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            key: UniqueKey(),
+            home: ColoringMapPage(
+              title: '세계 지도',
+              scope: RegionScope.world,
+              layers: WorldMapScreen.layers,
+              initialLayer: 2,
+              store: store,
+              photos: photos,
+              prefs: prefs,
+            ),
+          ),
+        );
+        await waitFor(tester, find.byKey(const Key('coloring-map')));
+      }
+
+      final tabs = find.byKey(const Key('layer-tabs'));
+      Finder cell(String t) => find.descendant(of: tabs, matching: find.text(t, findRichText: true));
+      await open();
+      await waitFor(tester, cell('2 / 249'));
+      await tester.tap(find.byKey(const Key('country-pick')));
+      await waitFor(tester, find.byKey(const Key('country-list')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('country-KOR')), findsNothing);
+      await tester.enterText(find.byKey(const Key('country-search')), '일본');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('country-JPN')));
+      await tester.pumpAndSettle();
+      await waitFor(tester, cell('1 / 47'));
+      expect(cell('1 / 47'), findsOneWidget);
+      expect(cell('나라'), findsNothing);
+      expect(prefs.country, 'JPN');
+
+      // 목록도 그 나라 것만
+      await tester.tap(find.byKey(const Key('visit-list')));
+      await waitFor(tester, find.text('지역 1'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('visit-top')), findsNothing);
+      await tester.tap(find.text('지역 1'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('group-USA')), findsNothing);
+      await tester.tapAt(const Offset(100, 10));
+      await tester.pumpAndSettle();
+
+      // 앱을 다시 켜도 그 나라로 열린다
+      final again = await tester.runAsync(MapPrefs.load);
+      expect(again!.country, 'JPN');
+      await open();
+      await waitFor(tester, cell('1 / 47'));
+      expect(cell('1 / 47'), findsOneWidget);
+
+      // 세부가 없는 나라는 있는 단계만, 모든 나라로 돌아가면 세 단계
+      prefs.setCountry('VAT');
+      await tester.pump();
+      await waitFor(tester, cell('나라'));
+      expect(cell('세부'), findsNothing);
+      prefs.setCountry(null);
+      await waitFor(tester, cell('2 / 249'));
+      expect(cell('세부'), findsOneWidget);
+      // 읽던 지도를 끝까지 읽는다(시험이 먼저 끝나면 다음 시험이 같은 읽기를 끝없이 기다린다)
+      await waitFor(tester, find.byKey(const Key('coloring-map')));
     });
 
     testWidgets('해외는 나라, 지역, 세부 탭으로 나눠 칠한다', (tester) async {

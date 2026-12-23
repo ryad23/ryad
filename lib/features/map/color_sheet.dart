@@ -5,8 +5,8 @@ import 'mini_map.dart';
 import 'region_shape.dart';
 
 /// 색 고르기 창. 어울리는 여섯 색씩 묶어, 묶음마다 작은 지도에 칠한 모습을 함께 보여 준다.
-/// 고른 색 번호(AppColors.accents)를 돌려준다. 그냥 닫으면 null.
-Future<int?> showColorSheet(BuildContext context, {int? selected}) => showModalBottomSheet<int>(
+/// 칸 어디를 눌러도 그 조합이 골라진다. 조합 번호(AppColors.accentSets)를 돌려주고, 그냥 닫으면 null.
+Future<int?> showColorSheet(BuildContext context, {required int selected}) => showModalBottomSheet<int>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
@@ -17,7 +17,7 @@ Future<int?> showColorSheet(BuildContext context, {int? selected}) => showModalB
 class _ColorSheet extends StatefulWidget {
   const _ColorSheet({required this.selected});
 
-  final int? selected;
+  final int selected;
 
   @override
   State<_ColorSheet> createState() => _ColorSheetState();
@@ -39,69 +39,69 @@ class _ColorSheetState extends State<_ColorSheet> {
     height: MediaQuery.sizeOf(context).height * 0.8,
     child: ListView.separated(
       key: const Key('color-sheet'),
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      padding: const EdgeInsets.only(bottom: 24),
       itemCount: AppColors.accentSets.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
+      separatorBuilder: (_, _) => const Divider(height: 1, indent: 20, endIndent: 20),
       itemBuilder: (context, s) => _set(s),
     ),
   );
 
   Widget _set(int s) {
     final set = AppColors.accentSets[s];
-    const n = AppColors.setSize;
-    final sel = widget.selected;
-    final here = sel != null && sel ~/ n == s;
-    return Padding(
-      key: Key('color-set-$s'),
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text.rich(
-                  TextSpan(
-                    text: set.name,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                    children: [
-                      if (here)
-                        TextSpan(
-                          text: '  ${set.colors[sel % n].name}',
-                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: AppColors.ink),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
+    final here = widget.selected == s;
+    return Semantics(
+      button: true,
+      selected: here,
+      label: '${set.name} 색 조합',
+      excludeSemantics: true,
+      child: InkWell(
+        key: Key('color-set-$s'),
+        onTap: () => Navigator.pop(context, s),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (var i = 0; i < n; i++)
-                      Expanded(
-                        child: ColorDot(
-                          color: set.colors[i].color,
-                          label: '${set.colors[i].name} 색',
-                          selected: here && sel % n == i,
-                          onTap: () => Navigator.pop(context, s * n + i),
-                        ),
-                      ),
+                    Row(
+                      children: [
+                        Text(set.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                        if (here) ...[const SizedBox(width: 6), Icon(Icons.check, size: 20, color: AppColors.tint)],
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        for (final c in set.colors)
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(color: c.color, shape: BoxShape.circle),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              MiniMap(
+                size: 76,
+                base: _sido,
+                fills: [
+                  for (final (i, r) in _sido.indexed)
+                    if (i % 7 != 6) MiniFill(r, set.colors[i % 7].color),
+                ],
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          ExcludeSemantics(
-            child: MiniMap(
-              size: 76,
-              base: _sido,
-              fills: [
-                for (final (i, r) in _sido.indexed)
-                  if (i % 7 != 6) MiniFill(r, set.colors[i % 7].color),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -18,6 +18,7 @@ class MapPrefs extends ChangeNotifier {
     this._themeMode = 0,
     Set<String>? favorites,
     this._lastBackup = '',
+    this._country,
   ]) : _favorites = favorites ?? {};
 
   static const _detailKey = 'detailed_regions_v1';
@@ -27,6 +28,7 @@ class MapPrefs extends ChangeNotifier {
   static const _photosKey = 'show_photos_v1';
   static const _themeKey = 'theme_mode_v1';
   static const _backupKey = 'last_backup_v1';
+  static const _countryKey = 'world_country_v1';
   static const _favoritesKey = 'favorites_v1';
 
   final SharedPreferences? _prefs;
@@ -37,6 +39,7 @@ class MapPrefs extends ChangeNotifier {
   bool _showPhotos;
   int _themeMode;
   String _lastBackup;
+  String? _country;
   final Set<String> _favorites;
 
   static MapPrefs? _current;
@@ -58,6 +61,7 @@ class MapPrefs extends ChangeNotifier {
       (p.getInt(_themeKey) ?? 0).clamp(0, 2),
       (p.getStringList(_favoritesKey) ?? const []).toSet(),
       p.getString(_backupKey) ?? '',
+      p.getString(_countryKey),
     );
     // 자료를 바로잡아 코드가 바뀐 지역은 즐겨찾기도 새 코드로 옮긴다(기록, 사진과 같게).
     final moves = await CodeMoves.load();
@@ -145,6 +149,16 @@ class MapPrefs extends ChangeNotifier {
     _lastBackup = day;
     notifyListeners();
     await _prefs?.setString(_backupKey, day);
+  }
+
+  /// 세계 지도에서 골라 둔 나라(JPN 같은 코드). null이면 모든 나라.
+  String? get country => _country;
+
+  Future<void> setCountry(String? code) async {
+    if (code == _country) return;
+    _country = code;
+    notifyListeners();
+    code == null ? await _prefs?.remove(_countryKey) : await _prefs?.setString(_countryKey, code);
   }
 
   /// 화면 모드: 0 휴대폰 설정 따르기, 1 밝게, 2 어둡게.

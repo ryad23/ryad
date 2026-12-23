@@ -24,6 +24,9 @@ class MiniMap extends StatelessWidget {
   final List<MiniFill> fills;
   final double size;
 
+  /// 본토가 알맞게 차는 범위(다녀오지 않은 외딴 섬은 뺀다).
+  static Rect frame(List<RegionShape> base, [List<MiniFill> fills = const []]) => _MiniPainter.frame(base, fills);
+
   @override
   Widget build(BuildContext context) => RepaintBoundary(
     child: CustomPaint(size: Size.square(size), painter: _MiniPainter(base, fills, AppColors.dark)),
