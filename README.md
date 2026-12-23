@@ -1,4 +1,4 @@
-# 여행 색칠지도 (travel_color_map)
+# 사진 색칠지도 (travel_color_map)
 
 국내(시도·시군구)와 해외(국가)를 다녀온 곳마다 색칠하는 Android 앱. Flutter로 만든다.
 

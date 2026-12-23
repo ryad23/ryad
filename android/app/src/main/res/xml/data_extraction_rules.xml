@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 구글 자동 백업은 25MB까지라, 사진을 빼야 방문 기록이 늘 백업된다. 새 휴대폰으로 직접 옮길 때는 사진도 간다. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="app_flutter/photos/"/>
+    </cloud-backup>
+</data-extraction-rules>
