@@ -273,13 +273,21 @@ void main() {
       final store = await pumpKorea(tester);
       await tapRegion(tester, sgg, '11110');
       final other = AppColors.accents[1];
-      await tester.tap(find.bySemanticsLabel('${withRo(other.name)} 칠하기'));
+      await tester.tap(find.bySemanticsLabel('${other.name} 색'));
       await tester.pump();
       expect(store.isVisited('korea:11110'), isFalse);
-      await tester.tap(find.text('${withRo(other.name)} 칠하기').last);
+      await tester.tap(find.byKey(const Key('paint-button')));
       await tester.pump();
       expect(store.isVisited('korea:11110'), isTrue);
       expect(store.colorOf('korea:11110'), 1);
+      // 다른 조합의 색도 그 자리에서 고른다
+      await tester.tap(find.byKey(const Key('more-colors')));
+      await tester.pumpAndSettle();
+      final sea = AppColors.accents[12];
+      await tester.tap(find.bySemanticsLabel('${sea.name} 색'));
+      await tester.pumpAndSettle();
+      expect(store.colorOf('korea:11110'), 12);
+      expect(find.bySemanticsLabel('${AppColors.accents[17].name} 색'), findsOneWidget); // 점도 그 조합으로 바뀐다
     });
 
     testWidgets('아래 창은 뒤로가기나 끌어내리기로 닫힌다', (tester) async {
@@ -502,7 +510,7 @@ void main() {
       expect(store.isVisited('world:${tochigi.code}'), isTrue);
       // 칠한 뒤에도 칠하기가 있던 첫 자리에 기록 삭제가 오지 않는다. 다른 색도 고를 수 있다
       expect(tester.getTopLeft(find.text('기록 삭제')).dx, greaterThan(tester.getTopLeft(find.text('사진 추가')).dx));
-      await tester.tap(find.bySemanticsLabel('파랑으로 칠하기'));
+      await tester.tap(find.bySemanticsLabel('파랑 색'));
       await tester.pump();
       expect(store.colorOf('world:${tochigi.code}'), 3);
       await tester.tap(find.byTooltip('닫기').first);

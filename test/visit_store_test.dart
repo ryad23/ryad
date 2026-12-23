@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart' show Key, Scrollable;
+import 'package:material_ui/material_ui.dart' show Key, MaterialApp, Scrollable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:travel_color_map/core/widgets/square_switch.dart';
@@ -197,5 +197,44 @@ void main() {
     expect(find.byKey(const Key('theme-1')), findsOneWidget);
     await tester.tap(find.text('국내'));
     await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  test('색 번호는 그대로이고 이름과 색이 겹치지 않는다', () {
+    final all = AppColors.accents;
+    expect(all.length, AppColors.accentSets.length * AppColors.setSize);
+    expect(all.map((a) => a.name).toSet().length, all.length);
+    expect(all.map((a) => a.color).toSet().length, all.length);
+    // 예전 기록이 쓰는 번호
+    expect(all.take(6).map((a) => a.name), ['주황', '빨강', '초록', '파랑', '보라', '분홍']);
+  });
+
+  testWidgets('다른 색 조합을 고르면 칠한 곳을 함께 바꾸고, 되돌리면 처음 색으로 온다', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'visited_regions_v1': '["korea:11110","korea:26110","korea:27110","korea:28110"]',
+      'region_colors_v1': '{"korea:26110":2,"korea:27110":3,"korea:28110":20}',
+    });
+    final store = await VisitStore.load();
+    final prefs = await MapPrefs.load();
+    await tester.pumpWidget(MaterialApp(home: SettingsScreen(store: store)));
+    Future<void> pick(int i, String apply) async {
+      await tester.tap(find.byKey(const Key('accent-sets')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('${AppColors.accents[i].name} 색'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key(apply)));
+      await tester.pumpAndSettle();
+    }
+
+    await pick(8, 'accent-all'); // 맑은 날의 셋째 색
+    expect(prefs.accentIndex, 8);
+    expect(store.colorOf('korea:11110'), isNull);
+    expect(store.colorOf('korea:26110'), 6); // 겹치는 자리는 맞바꾼다
+    expect(store.colorOf('korea:27110'), 9);
+    expect(store.colorOf('korea:28110'), 20); // 다른 조합에서 따로 고른 색은 그대로
+    await pick(0, 'accent-all');
+    expect(store.colors, {'korea:26110': 2, 'korea:27110': 3, 'korea:28110': 20});
+    await pick(8, 'accent-new-only');
+    expect(store.colors, {'korea:11110': 0, 'korea:26110': 2, 'korea:27110': 3, 'korea:28110': 20});
+    expect((await VisitStore.load()).colors, store.colors);
   });
 }

@@ -10,6 +10,7 @@ import '../../core/text/korean.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/square_switch.dart';
 import '../guide/tour.dart';
+import '../map/color_sheet.dart';
 
 /// 설정. 같은 종류의 항목은 카드 없이 줄을 맞춰 나열한다.
 class SettingsScreen extends StatefulWidget {
@@ -137,52 +138,72 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  /// 기본 색을 바꿀 때: 색을 따로 고르지 않은 기록이 있으면 함께 바꿀지 묻는다.
+  /// 기본 색을 바꿀 때: 이미 칠한 곳도 함께 바꿀지 묻는다.
+  /// 같은 조합 안이면 기본 색으로 칠한 곳만, 다른 조합이면 옛 조합으로 칠한 곳을 모두 새 조합의 같은 자리 색으로 옮긴다.
   Future<void> _pickAccent(int i) async {
     final prefs = MapPrefs.current;
-    if (i == prefs.accentIndex) return;
+    final from = prefs.accentIndex;
+    if (i == from) return;
     final store = widget.store;
-    final keys = store.visitedKeys.where((k) => store.colorOf(k) == null).toList();
-    if (keys.isEmpty) {
+    const n = AppColors.setSize;
+    final plain = store.visitedKeys.where((k) => store.colorOf(k) == null).toList();
+    final moved = <String, int?>{};
+    if (i ~/ n != from ~/ n) {
+      for (final k in store.visitedKeys) {
+        final c = store.colorOf(k);
+        if (c == null || c ~/ n != from ~/ n) continue;
+        // 새 기본 색과 겹치는 자리는 옛 기본 색 자리와 맞바꿔, 서로 다르던 색이 하나로 합쳐지지 않게 한다.
+        final slot = c % n == i % n ? from % n : (c % n == from % n ? i % n : c % n);
+        moved[k] = i ~/ n * n + slot;
+      }
+    }
+    final count = plain.length + moved.length;
+    if (count == 0) {
       await prefs.setAccent(i);
       return;
     }
-    final old = AppColors.accents[prefs.accentIndex].name;
-    final next = AppColors.accents[i].name;
-    final n = commas(keys.length);
+    final old = AppColors.accents[from], next = AppColors.accents[i];
     final all = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Row(
+        title: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
           children: [
-            _Dot(AppColors.accents[prefs.accentIndex].color),
-            const SizedBox(width: 6),
-            Text('$old에서 '),
-            _Dot(AppColors.accents[i].color),
-            const SizedBox(width: 6),
-            Flexible(child: Text(withRo(next))),
+            _Dot(old.color),
+            Text(old.name),
+            Icon(Icons.arrow_forward, size: 20, color: AppColors.muted),
+            _Dot(next.color),
+            Text(next.name),
           ],
         ),
-        content: const Text('어디에 적용할까요? 다른 색으로 칠한 곳은 바뀌지 않아요.', style: TextStyle(height: 1.5)),
+        content: Text(
+          keepWords(moved.isEmpty ? '이미 칠한 곳도 바꿀까요?\n다른 색으로 칠한 곳은 그대로예요.' : '이미 칠한 곳도 바꿀까요?\n함께 쓰던 다른 색도 새 조합으로 바뀌어요.'),
+          style: const TextStyle(height: 1.5),
+        ),
         actionsOverflowDirection: VerticalDirection.down,
         actionsOverflowButtonSpacing: 4,
         actions: [
           TextButton(
             key: const Key('accent-new-only'),
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('새 기록에만 적용'),
+            child: const Text('새로 칠할 곳만'),
           ),
           TextButton(
             key: const Key('accent-all'),
             onPressed: () => Navigator.pop(c, true),
-            child: Text('기존 $old색 기록 $n건도 변경'),
+            child: Text('칠한 ${commas(count)}곳도 변경'),
           ),
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('취소')),
         ],
       ),
     );
     if (all == null) return;
-    if (!all) await store.setColors(keys, prefs.accentIndex); // 지금 색으로 굳혀 둔다
+    if (all) {
+      if (moved.isNotEmpty) await store.recolor(moved);
+    } else if (plain.isNotEmpty) {
+      await store.setColors(plain, from); // 지금 색으로 굳혀 둔다
+    }
     await prefs.setAccent(i);
   }
 
@@ -209,6 +230,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: ListenableBuilder(
           listenable: Listenable.merge([store, prefs, ?_photos]),
           builder: (context, _) {
+            final first = prefs.accentIndex ~/ AppColors.setSize * AppColors.setSize;
             return ListView(
               padding: const EdgeInsets.fromLTRB(0, 12, 0, 32),
               children: [
@@ -222,7 +244,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
                   child: Row(
                     children: [
-                      for (var i = 0; i < AppColors.accents.length; i++)
+                      for (var i = first; i < first + AppColors.setSize; i++)
                         Expanded(
                           child: _Swatch(
                             option: AppColors.accents[i],
@@ -230,6 +252,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             onTap: () => _pickAccent(i),
                           ),
                         ),
+                    ],
+                  ),
+                ),
+                _Row(
+                  key: const Key('accent-sets'),
+                  title: '다른 색 조합',
+                  onTap: () async {
+                    final i = await showColorSheet(context, selected: prefs.accentIndex);
+                    if (i != null && mounted) await _pickAccent(i);
+                  },
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        AppColors.accentSets[prefs.accentIndex ~/ AppColors.setSize].name,
+                        style: TextStyle(fontSize: 15, color: AppColors.muted),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(Icons.chevron_right, color: AppColors.muted),
                     ],
                   ),
                 ),
@@ -436,15 +477,17 @@ class _Swatch extends StatelessWidget {
                   shape: BoxShape.circle,
                   border: Border.all(color: selected ? AppColors.ink : Colors.transparent, width: 2),
                 ),
-                child: selected ? const Icon(Icons.check, color: Colors.white, size: 18) : null,
+                child: selected ? Icon(Icons.check, color: AppColors.onColor(option.color), size: 18) : null,
               ),
               const SizedBox(height: 6),
-              Text(
-                option.name,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? AppColors.ink : AppColors.muted,
+              FittedBox(
+                child: Text(
+                  option.name,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected ? AppColors.ink : AppColors.muted,
+                  ),
                 ),
               ),
             ],

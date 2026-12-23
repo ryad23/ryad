@@ -21,6 +21,7 @@ import '../../core/text/korean.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/square_switch.dart';
 import '../guide/tour.dart';
+import 'color_sheet.dart';
 import 'map_painter.dart';
 import 'mini_map.dart';
 import 'note_sheet.dart';
@@ -2048,13 +2049,8 @@ class _ColoringMapPageState extends State<ColoringMapPage>
     // 칠하기 버튼은 누른 뒤 생길 일을 말한다.
     // 안 칠한 곳에서 점을 고르면 그 색은 칠하기를 눌러야 저장된다.
     final pending = !visited && _pending?.$1 == sel.code ? _pending!.$2 : null;
-    final pendingName = pending == null || pending == _prefs.accentIndex ? null : AppColors.accents[pending].name;
     // 버튼에는 늘 지명을 넣어 무엇이 저장되는지 바로 보이게 한다(군위군 칠하기).
-    final paintLabel = pendingName != null
-        ? '${withRo(pendingName)} 칠하기'
-        : anc != null
-        ? '${sel.name} 따로 칠하기'
-        : '${sel.name} 칠하기';
+    final paintLabel = anc != null ? '${sel.name} 따로 칠하기' : '${sel.name} 칠하기';
     // 빗금(안쪽만 다녀온 곳)에는 실제로 다녀온 곳 이름을 붙인다.
     final visitedNames = visited
         ? null
@@ -2065,6 +2061,9 @@ class _ColoringMapPageState extends State<ColoringMapPage>
         : null;
     // 안쪽 지도가 있는데 지금 탭에서 안 보이면, 바로 들어가는 길을 둔다.
     final sub = _subRegions(sel);
+    void pick(int i, bool again) => visited
+        ? widget.store.setColor(key, i == _prefs.accentIndex ? null : i)
+        : setState(() => _pending = again ? null : (sel.code, i));
     return _RegionCard(
       title: sel.name,
       path: path,
@@ -2080,9 +2079,13 @@ class _ColoringMapPageState extends State<ColoringMapPage>
       onSub: () => _openSub(sel),
       swatch: colorIndex == null ? _prefs.accent.color : AppColors.accents[colorIndex].color,
       colorIndex: visited ? (colorIndex ?? _prefs.accentIndex) : pending,
-      onPickColor: (i) => visited
-          ? widget.store.setColor(key, i == _prefs.accentIndex ? null : i)
-          : setState(() => _pending = pending == i ? null : (sel.code, i)),
+      colorSet: (pending ?? colorIndex ?? _prefs.accentIndex) ~/ AppColors.setSize * AppColors.setSize,
+      onPickColor: (i) => pick(i, pending == i),
+      onMoreColors: () async {
+        final i = await showColorSheet(context, selected: pending ?? colorIndex ?? _prefs.accentIndex);
+        if (i != null && mounted) pick(i, false);
+      },
+      paintColor: pending == null || pending == _prefs.accentIndex ? null : AppColors.accents[pending].color,
       amount: f.amount,
       visited: visited,
       hasPhoto: hasPhoto,
@@ -2593,7 +2596,10 @@ class _RegionCard extends StatelessWidget {
     required this.onSub,
     required this.swatch,
     required this.colorIndex,
+    required this.colorSet,
     required this.onPickColor,
+    required this.onMoreColors,
+    this.paintColor,
     required this.amount,
     required this.visited,
     required this.hasPhoto,
@@ -2638,7 +2644,14 @@ class _RegionCard extends StatelessWidget {
 
   /// 칠한 곳이면 지금 색 번호. 안 칠했으면 null.
   final int? colorIndex;
+
+  /// 점으로 늘어놓을 여섯 색의 첫 번호
+  final int colorSet;
   final ValueChanged<int> onPickColor;
+  final VoidCallback onMoreColors;
+
+  /// 칠하기 버튼에 붙일 색(기본과 다른 색을 골랐을 때)
+  final Color? paintColor;
   final double amount;
   final bool visited;
   final bool hasPhoto;
@@ -2786,13 +2799,22 @@ class _RegionCard extends StatelessWidget {
                 Row(
                   key: const Key('region-colors'),
                   children: [
-                    for (var i = 0; i < AppColors.accents.length; i++)
-                      _ColorDot(
-                        color: AppColors.accents[i].color,
-                        name: AppColors.accents[i].name,
-                        selected: colorIndex == i,
-                        onTap: () => onPickColor(i),
+                    for (var i = colorSet; i < colorSet + AppColors.setSize; i++)
+                      Expanded(
+                        child: ColorDot(
+                          color: AppColors.accents[i].color,
+                          label: '${AppColors.accents[i].name} 색',
+                          selected: colorIndex == i,
+                          onTap: () => onPickColor(i),
+                        ),
                       ),
+                    // 여섯 색 말고 다른 조합에서 고르기
+                    IconButton(
+                      key: const Key('more-colors'),
+                      tooltip: '다른 색',
+                      icon: Icon(Icons.palette_outlined, size: 24, color: AppColors.ink),
+                      onPressed: onMoreColors,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -2809,7 +2831,13 @@ class _RegionCard extends StatelessWidget {
                         runSpacing: 8,
                         children: [
                           if (!visited)
-                            _Chip(key: const Key('paint-button'), label: paintLabel, onTap: onColor, filled: true),
+                            _Chip(
+                              key: const Key('paint-button'),
+                              label: paintLabel,
+                              onTap: onColor,
+                              filled: true,
+                              mark: paintColor,
+                            ),
                           if (canPhoto) _Chip(key: const Key('photo-button'), label: '사진 추가', onTap: onPhoto),
                           if (hasPhoto)
                             _Chip(key: const Key('photo-open'), label: '사진 ${commas(photos)}장 보기', onTap: onViewPhoto),
@@ -2891,50 +2919,12 @@ class _RegionCard extends StatelessWidget {
   }
 }
 
-/// 지역 색 고르기 점. 누르는 자리는 48x40, 보이는 점은 30px(왼쪽 맞춤).
-class _ColorDot extends StatelessWidget {
-  const _ColorDot({required this.color, required this.name, required this.selected, required this.onTap});
-
-  final Color color;
-  final String name;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: '${withRo(name)} 칠하기',
-      excludeSemantics: true,
-      child: InkResponse(
-        onTap: onTap,
-        radius: 22,
-        child: SizedBox(
-          width: 48,
-          height: 40,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: color,
-                shape: BoxShape.circle,
-                border: Border.all(color: selected ? AppColors.ink : Colors.transparent, width: 2),
-              ),
-              child: selected ? const Icon(Icons.check, color: Colors.white, size: 17) : null,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// 선택한 지역에 할 일. 높이 44, 모서리는 덜 둥글게.
 class _Chip extends StatelessWidget {
-  const _Chip({super.key, required this.label, required this.onTap, this.filled = false});
+  const _Chip({super.key, required this.label, required this.onTap, this.filled = false, this.mark});
+
+  /// 글자 앞에 붙는 색 네모
+  final Color? mark;
 
   final String label;
   final VoidCallback onTap;
@@ -2962,15 +2952,34 @@ class _Chip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Center(
               widthFactor: 1,
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: filled ? AppColors.onTint : AppColors.ink,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (mark != null) ...[
+                    Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: mark,
+                        borderRadius: BorderRadius.circular(2),
+                        border: Border.all(color: AppColors.onTint, width: 1.5),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: filled ? AppColors.onTint : AppColors.ink,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

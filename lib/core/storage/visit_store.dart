@@ -123,6 +123,16 @@ class VisitStore extends ChangeNotifier {
     await _save();
   }
 
+  /// 기록마다 다른 색으로 한 번에 바꾼다(색 조합을 통째로 바꿀 때). null이면 기본 색.
+  Future<void> recolor(Map<String, int?> to) async {
+    to.forEach((k, c) {
+      if (!_visited.contains(k)) return;
+      c == null ? _colors.remove(k) : _colors[k] = c;
+    });
+    notifyListeners();
+    await _save();
+  }
+
   Set<String> get visitedKeys => Set.unmodifiable(_visited);
 
   bool isVisited(String key) => _visited.contains(key);
