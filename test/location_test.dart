@@ -124,6 +124,10 @@ void main() {
     final mid = tester.getSize(find.byType(InteractiveViewer).first).width / 2;
     expect(dot().dx, closeTo(mid, 2));
 
+    // 움직이지 않으면 따라가는 중에도 화면을 다시 그리지 않는다
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
     // 옆 시군구(동해시)로 움직이면 지도와 고른 곳이 따라온다
     src.move(37.5247, 129.1143);
     await spin(

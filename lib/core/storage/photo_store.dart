@@ -14,10 +14,12 @@ import 'code_moves.dart';
 /// 키는 VisitStore와 같은 `Region.key` 형식(`korea:11`, `world:JPN`).
 /// 사진 파일은 앱 문서 폴더의 photos/ 에 복사해 두고, 키 → 파일 이름만
 /// shared_preferences 에 저장한다. 그릴 때 쓰는 디코딩된 이미지도 들고 있다.
+/// 한 곳에 여러 장을 넣을 수 있고, 첫 장이 지도에 채워진다.
 class PhotoStore extends ChangeNotifier {
-  PhotoStore._(this._prefs, this._dir, this._files);
+  PhotoStore._(this._prefs, this._dir, this._files, this._more);
 
   static const _prefsKey = 'region_photos_v1';
+  static const _moreKey = 'region_photos_more_v1';
 
   /// 그릴 때 쓰는 이미지의 긴 변(px). 지도에서 작게 보일 때는 작은 것(장당 약 0.3MB),
   /// 크게 확대했을 때만 큰 것(장당 약 2.4MB)을 쓴다.
@@ -31,6 +33,9 @@ class PhotoStore extends ChangeNotifier {
   final SharedPreferences _prefs;
   final Directory _dir;
   final Map<String, String> _files;
+
+  /// 둘째 장부터의 파일 이름.
+  final Map<String, List<String>> _more;
   final _small = <String, _Held>{};
   final _large = <String, _Held>{};
   final _loading = <(String, bool)>{};
@@ -48,7 +53,7 @@ class PhotoStore extends ChangeNotifier {
 
   @visibleForTesting
   static Future<PhotoStore> forTest(Directory dir) async =>
-      PhotoStore._(await SharedPreferences.getInstance(), dir, {});
+      PhotoStore._(await SharedPreferences.getInstance(), dir, {}, {});
 
   static Future<PhotoStore> _load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -57,7 +62,19 @@ class PhotoStore extends ChangeNotifier {
     if (!dir.existsSync()) dir.createSync(recursive: true);
     final raw = prefs.getString(_prefsKey);
     final files = raw == null ? <String, String>{} : (jsonDecode(raw) as Map<String, dynamic>).cast<String, String>();
-    files.removeWhere((_, f) => !File('${dir.path}/$f').existsSync());
+    final rawMore = prefs.getString(_moreKey);
+    final more = <String, List<String>>{};
+    if (rawMore != null) {
+      (jsonDecode(rawMore) as Map<String, dynamic>).forEach((k, v) => more[k] = (v as List).cast<String>().toList());
+    }
+    bool gone(String f) => !File('${dir.path}/$f').existsSync();
+    files.removeWhere((_, f) => gone(f));
+    more.removeWhere((k, l) => (l..removeWhere(gone)).isEmpty);
+    // 첫 장 파일만 없어졌으면 다음 장을 앞으로 당긴다.
+    for (final k in more.keys.where((k) => !files.containsKey(k)).toList()) {
+      files[k] = more[k]!.removeAt(0);
+      if (more[k]!.isEmpty) more.remove(k);
+    }
     // 자료를 바로잡아 코드가 바뀐 지역은 사진도 새 코드로 옮긴다.
     final moves = await CodeMoves.load();
     var moved = false;
@@ -65,17 +82,26 @@ class PhotoStore extends ChangeNotifier {
       final n = CodeMoves.moved(moves, k);
       if (n == null) continue;
       final f = files.remove(k)!;
+      final rest = [if (files.containsKey(n)) f, ...?more.remove(k)];
       files.putIfAbsent(n, () => f);
+      if (rest.isNotEmpty) (more[n] ??= []).addAll(rest);
       moved = true;
     }
-    if (moved) await prefs.setString(_prefsKey, jsonEncode(files));
-    return PhotoStore._(prefs, dir, files);
+    final store = PhotoStore._(prefs, dir, files, more);
+    if (moved) await store._save();
+    return store;
   }
 
   bool hasPhoto(String key) => _files.containsKey(key);
 
   /// 원본 크기로 볼 때 쓰는 사진 파일
   File? fileFor(String key) => _files.containsKey(key) ? File('${_dir.path}/${_files[key]}') : null;
+
+  /// 이 지역의 사진 수와 파일들(첫 장이 지도에 채워지는 사진).
+  int count(String key) => _files.containsKey(key) ? 1 + (_more[key]?.length ?? 0) : 0;
+  List<String> namesOf(String key) => [?_files[key], ...?_more[key]];
+  List<File> filesOf(String key) => [for (final n in namesOf(key)) File('${_dir.path}/$n')];
+  Directory get dir => _dir;
 
   Set<String> get keys => Set.unmodifiable(_files.keys);
 
@@ -159,63 +185,111 @@ class PhotoStore extends ChangeNotifier {
     _loading.removeWhere((e) => e.$1 == key && !_queue.contains(e));
   }
 
-  /// [source] 파일을 복사해 [key] 지역의 사진으로 쓴다.
-  Future<void> setPhoto(String key, File source) async {
-    final ext = source.path.contains('.') ? source.path.split('.').last.toLowerCase() : 'jpg';
-    final name =
-        '${key.replaceAll(RegExp(r'[^A-Za-z0-9]'), '_')}_'
-        '${DateTime.now().millisecondsSinceEpoch}.$ext';
-    await source.copy('${_dir.path}/$name');
-    await _deleteFile(key);
-    _files[key] = name;
-    _forget(key);
+  int _serial = 0;
+
+  /// [sources] 파일들을 복사해 [key] 지역의 사진 뒤에 더한다. 처음이면 첫 장이 지도에 채워진다.
+  Future<void> addPhotos(String key, Iterable<File> sources) async {
+    for (final source in sources) {
+      final ext = source.path.contains('.') ? source.path.split('.').last.toLowerCase() : 'jpg';
+      final name =
+          '${key.replaceAll(RegExp(r'[^A-Za-z0-9]'), '_')}_'
+          '${DateTime.now().millisecondsSinceEpoch}_${_serial++}.$ext';
+      await source.copy('${_dir.path}/$name');
+      _attach(key, name);
+    }
     notifyListeners();
     await _save();
   }
 
-  Future<void> removePhoto(String key) async {
-    if (!_files.containsKey(key)) return;
-    await _deleteFile(key);
-    _files.remove(key);
-    _forget(key);
+  void _attach(String key, String name) {
+    if (_files.containsKey(key)) {
+      (_more[key] ??= []).add(name);
+    } else {
+      _files[key] = name;
+      _forget(key);
+    }
+  }
+
+  void _setNames(String key, List<String> names) {
+    final first = _files[key];
+    if (names.isEmpty) {
+      _files.remove(key);
+    } else {
+      _files[key] = names.first;
+    }
+    names.length > 1 ? _more[key] = names.sublist(1) : _more.remove(key);
+    if (first != _files[key]) _forget(key);
+  }
+
+  /// [index]째 사진을 지운다. 첫 장을 지우면 다음 장이 지도에 채워진다.
+  Future<void> removeAt(String key, int index) async {
+    final names = namesOf(key);
+    if (index < 0 || index >= names.length) return;
+    final name = names.removeAt(index);
+    _setNames(key, names);
     notifyListeners();
     await _save();
+    await _delete(name);
+  }
+
+  /// [index]째 사진을 맨 앞으로 옮겨 지도에 채운다.
+  Future<void> makeFirst(String key, int index) async {
+    final names = namesOf(key);
+    if (index <= 0 || index >= names.length) return;
+    names.insert(0, names.removeAt(index));
+    _setNames(key, names);
+    notifyListeners();
+    await _save();
+  }
+
+  /// 이 지역의 사진을 모두 지운다.
+  Future<void> removePhotos(String key) async {
+    final names = namesOf(key);
+    if (names.isEmpty) return;
+    _setNames(key, []);
+    notifyListeners();
+    await _save();
+    for (final n in names) {
+      await _delete(n);
+    }
   }
 
   /// [prefix]로 시작하는 지역의 사진 사본만 지운다. 기기 갤러리의 원본은 건드리지 않는다.
   Future<void> clearPrefix(String prefix) async {
+    final gone = <String>[];
     for (final k in _files.keys.where((k) => k.startsWith(prefix)).toList()) {
-      await _deleteFile(k);
-      _files.remove(k);
-      _forget(k);
+      gone.addAll(namesOf(k));
+      _setNames(k, []);
+    }
+    notifyListeners();
+    await _save();
+    for (final n in gone) {
+      await _delete(n);
+    }
+  }
+
+  /// 백업에서 푼 사진 파일(이미 [dir] 안에 있다)을 붙인다.
+  Future<void> attachRestored(Map<String, List<String>> names) async {
+    for (final MapEntry(key: k, value: l) in names.entries) {
+      for (final n in l) {
+        _attach(k, n);
+      }
     }
     notifyListeners();
     await _save();
   }
 
-  int countWithPrefix(String prefix) => _files.keys.where((k) => k.startsWith(prefix)).length;
+  int countWithPrefix(String prefix) => _files.keys.where((k) => k.startsWith(prefix)).fold(0, (n, k) => n + count(k));
 
-  Future<void> clear() async {
-    for (final k in _files.keys.toList()) {
-      await _deleteFile(k);
-    }
-    _files.clear();
-    _small.clear();
-    _large.clear();
-    _queue.clear();
-    _loading.clear();
-    notifyListeners();
-    await _save();
-  }
-
-  Future<void> _deleteFile(String key) async {
-    final f = _files[key];
-    if (f == null) return;
-    final file = File('${_dir.path}/$f');
+  Future<void> _delete(String name) async {
+    final file = File('${_dir.path}/$name');
     if (file.existsSync()) await file.delete();
   }
 
-  Future<void> _save() => _prefs.setString(_prefsKey, jsonEncode(_files));
+  Future<void> _save() async {
+    await _prefs.setString(_prefsKey, jsonEncode(_files));
+    await _prefs.setString(_moreKey, jsonEncode(_more));
+  }
 
   static Future<ui.Image?> _decode(File f, int target) async {
     ui.ImmutableBuffer? buffer;

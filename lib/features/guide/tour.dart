@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/region.dart';
 import '../../core/storage/map_prefs.dart';
+import '../../core/text/korean.dart';
 import '../../core/theme/app_theme.dart';
 
 /// 지도 화면이 사용 안내에 내주는 손잡이. 안내가 지역을 골라 보여 주고, 끝나면 되돌린다.
@@ -53,73 +54,54 @@ class Tour extends ChangeNotifier {
   int homeTab = 0;
   final _saved = <RegionScope, int>{};
 
+  // 처음 쓰는 순서대로: 고르기, 칠하기, 사진, 날짜 → 더 작은 단위 → 위치와 찾기, 목록 → 해외 → 백업.
   static final steps = <TourStep>[
-    // 국내
-    TourStep(
-      home: 0,
-      target: const Key('layer-tabs'),
-      title: '탭으로 칠할 단위를 골라요',
-      body: '단위를 바꿔도 보던 위치는 그대로예요.',
-      before: (t) async => t.pages[RegionScope.korea]?.tourShow(layer: 0),
-    ),
     TourStep(
       home: 0,
       target: const Key('selection-panel'),
-      title: '지도에서 종로구를 고르세요',
-      body: '같은 곳을 다시 누르면 선택이 풀려요.',
-      before: (t) async => t.pages[RegionScope.korea]?.tourShow(code: '11110'),
+      title: '지도에서 다녀온 곳을 누르세요',
+      body: '누르면 이 창이 열려요. 다시 누르면 선택이 풀려요.',
+      before: (t) async => t.pages[RegionScope.korea]?.tourShow(layer: 0, code: '11110'),
     ),
+    const TourStep(home: 0, target: Key('paint-button'), title: '색으로 칠하기', body: '색을 고르고 이 버튼을 누르면 저장돼요.'),
+    const TourStep(home: 0, target: Key('photo-button'), title: '사진으로 채우기', body: '여러 장 넣을 수 있고, 첫 장이 지도에 보여요.'),
     TourStep(
       home: 0,
-      target: const Key('paint-button'),
-      title: '종로구 칠하기',
-      body: '눌러야 저장돼요. 색 점으로 칠할 색을 고를 수 있어요.',
+      target: const Key('visit-note'),
+      title: '날짜와 메모',
+      body: '사진을 넣으면 찍은 날짜가 저절로 적혀요.',
       before: (t) async => t._demo(fill: {'korea:11110'}),
     ),
-    const TourStep(home: 0, target: Key('photo-button'), title: '사진으로도 남길 수 있어요', body: '사진을 누르면 크게 볼 수 있어요.'),
     TourStep(
       home: 0,
-      target: const Key('zoom-controls'),
-      title: '확대하면 읍면동이 보여요',
-      body: '읍이나 면을 고른 뒤 다녀온 리를 모두 고르세요.',
+      target: const Key('layer-tabs'),
+      title: '더 작은 단위로 칠하기',
+      body: '동네별로 칠할 수 있어요. 리는 목록에서 골라요.',
       before: (t) async {
         t._demo();
         await t.pages[RegionScope.korea]?.tourShow(code: 'H1111053000');
       },
     ),
-    const TourStep(home: 0, target: Key('gps-controls'), title: '현재 위치', body: '누르면 움직이는 대로 따라가요. X를 누르면 꺼져요.'),
-    const TourStep(home: 0, target: Key('region-find'), title: '지역 찾기', body: '사직동, 해운대처럼 이름 일부만 써도 돼요.'),
-    const TourStep(home: 0, target: Key('visit-list'), title: '다녀온 곳', body: '시도별로 다녀온 곳을 확인하세요. 별을 누르면 즐겨찾기예요.'),
-    const TourStep(home: 0, target: Key('share-map'), title: '지도 공유', body: '공유할 범위를 지도에서 맞추세요.'),
-    // 해외
-    TourStep(
-      home: 1,
-      target: const Key('layer-tabs'),
-      title: '해외 지도의 기록 단위',
-      body: '확대하면 더 작은 지역이 보여요.',
-      before: (t) async => t.pages[RegionScope.world]?.tourShow(layer: 2),
-    ),
+    const TourStep(home: 0, target: Key('gps-controls'), title: '현재 위치', body: '누르면 지도가 따라와요. 끌 때는 GPS X를 눌러요.'),
+    const TourStep(home: 0, target: Key('region-find'), title: '지역 찾기', body: '해운대처럼 이름 일부만 써도 돼요.'),
+    const TourStep(home: 0, target: Key('visit-list'), title: '다녀온 곳 목록', body: '안 가 본 곳과 즐겨찾기도 여기서 봐요.'),
     TourStep(
       home: 1,
       target: const Key('selection-panel'),
-      title: '옅은 색은 일부만 다녀온 곳',
-      body: '고르면 이름표에 몇 곳 중 몇 곳인지 나와요.',
+      title: '해외도 똑같이 칠해요',
+      body: '옅은 색은 그 안의 일부만 다녀왔다는 뜻이에요.',
       before: (t) async {
         t._demo(fill: {'world:JPN-1-5-28'}, partial: {'world:JPN-1-5'});
-        await t.pages[RegionScope.world]?.tourShow(code: 'JPN-1-5');
+        await t.pages[RegionScope.world]?.tourShow(layer: 2, code: 'JPN-1-5');
       },
     ),
     TourStep(
-      home: 1,
-      target: const Key('region-find'),
-      title: '다른 표기로 찾기',
-      body: '예: 도쿄 또는 Tokyo',
+      home: 2,
+      target: const Key('backup-save'),
+      title: '기록 백업',
+      body: '휴대폰을 바꾸기 전에 저장해 두세요. 이 안내도 설정에서 다시 볼 수 있어요.',
       before: (t) async => t._demo(),
     ),
-    // 설정
-    const TourStep(home: 2, target: Key('accent-row'), title: '기본 방문 색', body: '새 기록에 쓸 색이에요.'),
-    const TourStep(home: 2, target: Key('theme-0'), title: '화면 모드', body: '화면 밝기를 어떻게 정할까요?'),
-    const TourStep(home: 2, target: Key('guide-again'), title: '사용 안내', body: '이 안내는 여기서 다시 볼 수 있어요.'),
   ];
 
   TourStep get current => steps[step];
@@ -412,10 +394,6 @@ class _ScrimPainter extends CustomPainter {
   bool shouldRepaint(_ScrimPainter old) => old.hole != hole || old.above != above;
 }
 
-/// 한국어 낱말 중간에서 줄이 바뀌지 않게 글자 사이를 붙여 둔다(띄어쓰기에서만 줄바꿈).
-String _keepWords(String text) =>
-    text.split('\n').map((line) => line.split(' ').map((w) => w.split('').join('\u2060')).join(' ')).join('\n');
-
 class _Bubble extends StatelessWidget {
   const _Bubble({
     required this.index,
@@ -438,92 +416,80 @@ class _Bubble extends StatelessWidget {
     final last = index == total - 1;
     return Material(
       color: AppColors.card,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 12, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 왼쪽 파란 띠로 설명 상자가 어두운 화면 위에서 눈에 먼저 들어오게 한다.
-            Container(width: 5, color: AppColors.tint),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 16, 12, 10),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text: '${index + 1}',
-                                style: TextStyle(color: AppColors.tint, fontWeight: FontWeight.w800),
-                              ),
-                              TextSpan(text: ' / $total'),
-                            ],
-                          ),
-                          style: TextStyle(fontSize: 13.5, color: AppColors.muted, fontWeight: FontWeight.w600),
-                        ),
-                        // 안내가 잠깐 칠해 보이는 동안에는 연습 화면임을 밝힌다.
-                        if (Tour.instance.fill.isNotEmpty || Tour.instance.partial.isNotEmpty) ...[
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              '연습용 지도, 저장되지 않아요',
-                              key: const Key('tour-practice'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 13.5, color: AppColors.muted),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _keepWords(title),
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.5,
-                        height: 1.3,
-                        color: AppColors.ink,
+            Row(
+              children: [
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '${index + 1}',
+                        style: TextStyle(color: AppColors.tint, fontWeight: FontWeight.w800),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _keepWords(body),
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        height: 1.6,
-                        color: AppColors.dark ? const Color(0xFFD5DEE4) : const Color(0xFF3B4B57),
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        if (!last)
-                          TextButton(
-                            key: const Key('tour-skip'),
-                            onPressed: onSkip,
-                            style: TextButton.styleFrom(foregroundColor: AppColors.muted),
-                            child: const Text('건너뛰기'),
-                          ),
-                        const Spacer(),
-                        FilledButton(
-                          key: const Key('tour-next'),
-                          onPressed: onNext,
-                          child: Text(last ? '마치기' : '다음', style: const TextStyle(fontFamily: 'Pretendard')),
-                        ),
-                      ],
-                    ),
-                  ],
+                      TextSpan(text: ' / $total'),
+                    ],
+                  ),
+                  style: TextStyle(fontSize: 13.5, color: AppColors.muted, fontWeight: FontWeight.w600),
                 ),
+                // 안내가 잠깐 칠해 보이는 동안에는 연습 화면임을 밝힌다.
+                if (Tour.instance.fill.isNotEmpty || Tour.instance.partial.isNotEmpty) ...[
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      '연습용 지도, 저장되지 않아요',
+                      key: const Key('tour-practice'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13.5, color: AppColors.muted),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              keepWords(title),
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.5,
+                height: 1.3,
+                color: AppColors.ink,
               ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              keepWords(body),
+              style: TextStyle(
+                fontSize: 15.5,
+                height: 1.6,
+                color: AppColors.dark ? const Color(0xFFD5DEE4) : const Color(0xFF3B4B57),
+                letterSpacing: -0.2,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                if (!last)
+                  TextButton(
+                    key: const Key('tour-skip'),
+                    onPressed: onSkip,
+                    style: TextButton.styleFrom(foregroundColor: AppColors.muted),
+                    child: const Text('건너뛰기'),
+                  ),
+                const Spacer(),
+                FilledButton(
+                  key: const Key('tour-next'),
+                  onPressed: onNext,
+                  child: Text(last ? '마치기' : '다음', style: const TextStyle(fontFamily: 'Pretendard')),
+                ),
+              ],
             ),
           ],
         ),

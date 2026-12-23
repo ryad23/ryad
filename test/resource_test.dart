@@ -43,7 +43,7 @@ void main() {
       final src = await picture(1200, 900);
       final store = await PhotoStore.forTest(Directory('${tmp.path}/p')..createSync());
       for (var i = 0; i < 40; i++) {
-        await store.setPhoto('korea:$i', src);
+        await store.addPhotos('korea:$i', [src]);
       }
       Future<void> until(bool Function() f) async {
         for (var i = 0; i < 400 && !f(); i++) {
@@ -79,7 +79,8 @@ void main() {
       expect(store.heldForTest.$2, 0);
 
       // 사진을 바꾸면 새 사진이 나온다.
-      await store.setPhoto('korea:0', await picture(600, 1200));
+      await store.addPhotos('korea:0', [await picture(600, 1200)]);
+      await store.makeFirst('korea:0', 1);
       await until(() => store.imageFor('korea:0') != null);
       expect(store.imageFor('korea:0')!.height, PhotoStore.smallSize);
     });

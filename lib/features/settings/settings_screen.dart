@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/storage/backup.dart';
 import '../../core/storage/map_prefs.dart';
 import '../../core/storage/photo_store.dart';
 import '../../core/storage/visit_store.dart';
@@ -57,6 +60,80 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (ok != true) return;
     await widget.store.clearPrefix(prefix);
     await _photos?.clearPrefix(prefix);
+  }
+
+  void _say(String text) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
+
+  /// 오래 걸릴 수 있는 일을 하는 동안 다른 곳을 못 누르게 하고 무엇을 하는지 보여 준다.
+  Future<T> _wait<T>(String text, Future<T> Function() work) async {
+    final nav = Navigator.of(context, rootNavigator: true);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
+              const SizedBox(width: 20),
+              Expanded(child: Text(text, style: const TextStyle(fontSize: 16))),
+            ],
+          ),
+        ),
+      ),
+    );
+    try {
+      return await work();
+    } finally {
+      nav.pop();
+    }
+  }
+
+  Future<void> _backup() async {
+    if (widget.store.visitedKeys.isEmpty && (_photos?.keys.isEmpty ?? true)) return _say('백업할 기록이 없어요.');
+    File? file;
+    try {
+      final made = await _wait('백업 파일을 만들고 있어요.', () => Backup.write(widget.store, _photos, MapPrefs.current));
+      file = made;
+      final ok = await Backup.files.save(made.path, made.uri.pathSegments.last);
+      if (!ok) return;
+      final t = DateTime.now();
+      await MapPrefs.current.setLastBackup('${t.year}.${t.month}.${t.day}');
+      if (mounted) _say('백업 파일을 저장했어요.');
+    } catch (_) {
+      if (mounted) _say('저장하지 못했어요. 남은 저장 공간을 확인해 주세요.');
+    } finally {
+      try {
+        if (file != null && file.existsSync()) await file.delete();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _restore() async {
+    String? path;
+    try {
+      path = await Backup.files.open();
+      if (path == null || !mounted) return;
+      final from = path;
+      final r = await _wait('기록을 불러오고 있어요.', () => Backup.read(from, widget.store, _photos, MapPrefs.current));
+      if (!mounted) return;
+      _say(
+        r.records + r.photos == 0
+            ? '백업 파일의 기록이 이미 모두 있어요.'
+            : '기록 ${commas(r.records)}건${r.photos > 0 ? '과 사진 ${commas(r.photos)}장' : ''}을 더했어요.',
+      );
+    } on BadBackup {
+      if (mounted) _say('이 앱의 백업 파일이 아니에요.');
+    } catch (_) {
+      if (mounted) _say('파일을 열지 못했어요.');
+    } finally {
+      try {
+        if (path != null && File(path).existsSync()) await File(path).delete();
+      } catch (_) {}
+    }
   }
 
   /// 기본 색을 바꿀 때: 색을 따로 고르지 않은 기록이 있으면 함께 바꿀지 묻는다.
@@ -172,6 +249,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: prefs.showPhotos ? null : '사진은 기록에 남아요.',
                   onTap: () => prefs.setShowPhotos(!prefs.showPhotos),
                   trailing: Switch(value: prefs.showPhotos, onChanged: prefs.setShowPhotos),
+                ),
+                const _Section('기록'),
+                _Row(
+                  key: const Key('backup-save'),
+                  title: '백업 파일 저장',
+                  subtitle: prefs.lastBackup.isEmpty ? null : '마지막 저장 ${prefs.lastBackup}',
+                  onTap: _backup,
+                  trailing: Icon(Icons.chevron_right, color: AppColors.muted),
+                ),
+                _Row(
+                  key: const Key('backup-open'),
+                  title: '백업 파일 불러오기',
+                  onTap: _restore,
+                  trailing: Icon(Icons.chevron_right, color: AppColors.muted),
                 ),
                 _Row(
                   key: const Key('records'),

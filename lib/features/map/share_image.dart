@@ -20,7 +20,7 @@ abstract final class ShareImage {
     final lineP = line == null ? null : _text(line, 15 * ratio, FontWeight.w500, AppColors.muted, w - pad * 2, 0);
     final now = DateTime.now();
     final footP = _text(
-      '여행 색칠지도  ${now.year}.${now.month}.${now.day}',
+      '사진 색칠지도  ${now.year}.${now.month}.${now.day}',
       12 * ratio,
       FontWeight.w500,
       AppColors.muted,

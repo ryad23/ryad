@@ -40,3 +40,7 @@ String percent(int n, int total) {
   final s = v < 1 ? v.toStringAsFixed(2) : v.toStringAsFixed(1);
   return '${s.replaceFirst(RegExp(r'\.?0+$'), '')}%';
 }
+
+/// 한국어 낱말 중간에서 줄이 바뀌지 않게 글자 사이를 붙여 둔다(띄어쓰기에서만 줄바꿈).
+String keepWords(String text) =>
+    text.split('\n').map((line) => line.split(' ').map((w) => w.split('').join('\u2060')).join(' ')).join('\n');

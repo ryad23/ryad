@@ -58,7 +58,7 @@ class _TravelColorMapAppState extends State<TravelColorMapApp> with WidgetsBindi
         // 색은 [AppColors]에서 바로 읽으므로 모드가 바뀌면 앱 화면을 통째로 다시 만든다(보던 탭은 유지).
         return MaterialApp(
           key: ValueKey(dark),
-          title: '여행 색칠지도',
+          title: '사진 색칠지도',
           debugShowCheckedModeBanner: false,
           theme: buildAppTheme(prefs.accent.color),
           builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(

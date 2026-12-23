@@ -19,6 +19,7 @@ class MapPrefs extends ChangeNotifier {
     this._themeMode = 0,
     Set<String>? favorites,
     this._showLocation = true,
+    this._lastBackup = '',
   ]) : _favorites = favorites ?? {};
 
   static const _detailKey = 'detailed_regions_v1';
@@ -28,6 +29,7 @@ class MapPrefs extends ChangeNotifier {
   static const _photosKey = 'show_photos_v1';
   static const _themeKey = 'theme_mode_v1';
   static const _locationKey = 'show_location_v1';
+  static const _backupKey = 'last_backup_v1';
   static const _favoritesKey = 'favorites_v1';
 
   final SharedPreferences? _prefs;
@@ -38,6 +40,7 @@ class MapPrefs extends ChangeNotifier {
   bool _showPhotos;
   int _themeMode;
   bool _showLocation;
+  String _lastBackup;
   final Set<String> _favorites;
 
   static MapPrefs? _current;
@@ -59,6 +62,7 @@ class MapPrefs extends ChangeNotifier {
       (p.getInt(_themeKey) ?? 0).clamp(0, 2),
       (p.getStringList(_favoritesKey) ?? const []).toSet(),
       p.getBool(_locationKey) ?? true,
+      p.getString(_backupKey) ?? '',
     );
     // 자료를 바로잡아 코드가 바뀐 지역은 즐겨찾기도 새 코드로 옮긴다(기록, 사진과 같게).
     final moves = await CodeMoves.load();
@@ -148,6 +152,15 @@ class MapPrefs extends ChangeNotifier {
     if (!on) MyLocation.instance.stop();
     notifyListeners();
     await _prefs?.setBool(_locationKey, on);
+  }
+
+  /// 마지막으로 백업 파일을 저장한 날(2026.12.23). 없으면 빈 글자.
+  String get lastBackup => _lastBackup;
+
+  Future<void> setLastBackup(String day) async {
+    _lastBackup = day;
+    notifyListeners();
+    await _prefs?.setString(_backupKey, day);
   }
 
   /// 화면 모드: 0 휴대폰 설정 따르기, 1 밝게, 2 어둡게.

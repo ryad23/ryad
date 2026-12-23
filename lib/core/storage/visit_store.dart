@@ -4,21 +4,26 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'code_moves.dart';
+import 'visit_note.dart';
 
 /// 방문(색칠)한 지역을 기기에 저장한다.
 ///
 /// 키는 `Region.key` 형식(`korea:11`, `world:JPN`)의 문자열이다.
 class VisitStore extends ChangeNotifier {
-  VisitStore._(this._prefs, this._visited, this._colors);
+  VisitStore._(this._prefs, this._visited, this._colors, this._notes);
 
   static const _prefsKey = 'visited_regions_v1';
   static const _colorKey = 'region_colors_v1';
+  static const _noteKey = 'visit_notes_v1';
 
   final SharedPreferences _prefs;
   final Set<String> _visited;
 
   /// 지역마다 고른 색(AppColors.accents 번호). 없으면 기본 지도 색.
   final Map<String, int> _colors;
+
+  /// 방문 날짜와 메모.
+  final Map<String, VisitNote> _notes;
 
   static Future<VisitStore> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -36,7 +41,16 @@ class VisitStore extends ChangeNotifier {
       if (raw != null) await prefs.setString('${_prefsKey}_broken', raw);
       if (rawColors != null) await prefs.setString('${_colorKey}_broken', rawColors);
     }
-    final store = VisitStore._(prefs, codes, colors);
+    final notes = <String, VisitNote>{};
+    final rawNotes = prefs.getString(_noteKey);
+    try {
+      if (rawNotes != null) {
+        (jsonDecode(rawNotes) as Map<String, dynamic>).forEach((k, v) => notes[k] = VisitNote.fromJson(v));
+      }
+    } catch (_) {
+      await prefs.setString('${_noteKey}_broken', rawNotes!);
+    }
+    final store = VisitStore._(prefs, codes, colors, notes);
     // 자료를 바로잡아 코드가 바뀐 지역은 기록과 색을 새 코드로 옮긴다.
     final moves = await CodeMoves.load();
     var changed = false;
@@ -47,6 +61,8 @@ class VisitStore extends ChangeNotifier {
       codes.add(n);
       final c = colors.remove(k);
       if (c != null) colors.putIfAbsent(n, () => c);
+      final m = notes.remove(k);
+      if (m != null) notes.putIfAbsent(n, () => m);
       changed = true;
     }
     if (changed) await store._save();
@@ -54,6 +70,37 @@ class VisitStore extends ChangeNotifier {
   }
 
   int? colorOf(String key) => _colors[key];
+
+  VisitNote noteOf(String key) => _notes[key] ?? const VisitNote();
+
+  /// 날짜와 메모를 적는다. 둘 다 비었으면 지운다.
+  Future<void> setNote(String key, VisitNote note) async {
+    if (note.isEmpty) {
+      _notes.remove(key);
+    } else {
+      _notes[key] = note;
+    }
+    notifyListeners();
+    await _save();
+  }
+
+  /// 백업에서 읽은 기록을 더한다. 이미 있는 곳의 색과 메모는 그대로 둔다. 새로 생긴 기록 수를 돌려준다.
+  Future<int> merge(Iterable<String> keys, Map<String, int> colors, Map<String, VisitNote> notes) async {
+    var added = 0;
+    for (final k in keys) {
+      final fresh = _visited.add(k);
+      if (fresh) added++;
+      final c = colors[k], n = notes[k];
+      if (fresh && c != null) _colors[k] = c;
+      if (n != null && !n.isEmpty) _notes.putIfAbsent(k, () => n);
+    }
+    notifyListeners();
+    await _save();
+    return added;
+  }
+
+  Map<String, int> get colors => Map.unmodifiable(_colors);
+  Map<String, VisitNote> get notes => Map.unmodifiable(_notes);
 
   /// 이 지역의 색을 정한다. 아직 안 칠했으면 함께 칠한다. null이면 기본 색으로 돌린다.
   Future<void> setColor(String key, int? color) async {
@@ -85,6 +132,7 @@ class VisitStore extends ChangeNotifier {
   Future<void> toggle(String key) async {
     if (_visited.remove(key)) {
       _colors.remove(key);
+      _notes.remove(key);
     } else {
       _visited.add(key);
     }
@@ -96,6 +144,7 @@ class VisitStore extends ChangeNotifier {
   Future<void> clearPrefix(String prefix) async {
     _visited.removeWhere((k) => k.startsWith(prefix));
     _colors.removeWhere((k, _) => k.startsWith(prefix));
+    _notes.removeWhere((k, _) => k.startsWith(prefix));
     notifyListeners();
     await _save();
   }
@@ -103,6 +152,7 @@ class VisitStore extends ChangeNotifier {
   Future<void> clear() async {
     _visited.clear();
     _colors.clear();
+    _notes.clear();
     notifyListeners();
     await _save();
   }
@@ -110,5 +160,6 @@ class VisitStore extends ChangeNotifier {
   Future<void> _save() async {
     await _prefs.setString(_prefsKey, jsonEncode(_visited.toList()..sort()));
     await _prefs.setString(_colorKey, jsonEncode(_colors));
+    await _prefs.setString(_noteKey, jsonEncode(_notes));
   }
 }

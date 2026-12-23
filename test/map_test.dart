@@ -494,7 +494,7 @@ void main() {
       final kantoIn = loadMap('assets/maps/adm1/${kanto.code}.json');
       final tochigi = kantoIn.regions.firstWhere((r) => r.name == '도치기현');
       await tapRegion(tester, kantoIn, tochigi.code);
-      expect(find.textContaining('일본 간토', findRichText: true), findsWidgets);
+      expect(find.textContaining(keepWords('일본 간토'), findRichText: true), findsWidgets);
       await tester.tap(find.textContaining(RegExp(r'칠하기$')));
       await tester.pump();
       expect(store.isVisited('world:${tochigi.code}'), isTrue);
@@ -575,10 +575,12 @@ void main() {
       final store = await pumpKorea(tester, pick: () async => src);
       await tapRegion(tester, sgg, '11110'); // 종로구 고르기
       await tester.tap(find.text('사진 추가'));
-      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
-      await tester.pump();
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
       expect(photos.hasPhoto('korea:11110'), isTrue);
-      expect(find.text('사진 바꾸기'), findsOneWidget);
+      expect(find.text('사진 1장 보기'), findsOneWidget);
 
       // 작은 사진을 누르면 크게 본다
       for (var i = 0; i < 10 && find.byKey(const Key('photo-thumb')).evaluate().isEmpty; i++) {
@@ -597,13 +599,39 @@ void main() {
       expect(store.isVisited('korea:11110'), isTrue);
       await tapRegion(tester, sgg, '11110');
 
-      await tester.tap(find.text('사진 삭제'));
+      // 한 장 더 넣고, 둘째 장을 지도에 표시한다
+      await tester.tap(find.text('사진 추가'));
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      expect(find.text('사진 2장 보기'), findsOneWidget);
+      final second = photos.namesOf('korea:11110')[1];
+      await tester.tap(find.byKey(const Key('photo-open')));
       await tester.pumpAndSettle();
-      expect(find.text('종로구 사진을 삭제할까요?'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('confirm-action')));
+      expect(find.text('종로구  1 / 2'), findsOneWidget);
+      await tester.drag(find.byKey(const Key('photo-view')), const Offset(-600, 0));
       await tester.pumpAndSettle();
-      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
-      await tester.pump();
+      expect(find.text('종로구  2 / 2'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('photo-first')));
+      await tester.pumpAndSettle();
+      expect(photos.namesOf('korea:11110').first, second);
+      expect(find.text('종로구  1 / 2'), findsOneWidget);
+
+      // 한 장씩 지운다. 마지막 장을 지우면 사진 화면이 닫히고 방문 기록은 남는다
+      for (var left = 1; left >= 0; left--) {
+        await tester.tap(find.byKey(const Key('photo-delete')));
+        await tester.pumpAndSettle();
+        expect(find.text('이 사진을 삭제할까요?'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('confirm-action')));
+        await tester.pumpAndSettle();
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+          await tester.pumpAndSettle();
+        }
+        expect(photos.count('korea:11110'), left);
+      }
+      expect(find.byKey(const Key('photo-view')), findsNothing);
       expect(photos.hasPhoto('korea:11110'), isFalse);
       expect(store.isVisited('korea:11110'), isTrue);
     });
