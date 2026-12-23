@@ -484,6 +484,8 @@ class MapPainter extends CustomPainter {
   }) {
     final room = r.room * k;
     final side = _side(r.bounds) * k;
+    // 넓은 바다에 점점이 흩어진 섬(세인트헬레나)은 이름이 앉을 땅이 없으므로 확대했을 때만 쓴다.
+    if (loose && room < 1.2) return false;
     // 글자 두 자도 못 들어갈 만큼 좁으면 글자 크기를 재지 않고 넘어간다.
     if (!force && (loose ? side < size * textScale * 2 : room * 4.2 < size * textScale * 2)) return false;
     // 고른 곳 이름은 짙은 이름표에 밝은 글자로 써서 어떤 색 위에서도 바로 보이게 한다.

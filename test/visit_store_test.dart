@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' show Key, MaterialApp, Scrollable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:travel_color_map/core/text/korean.dart';
 import 'package:travel_color_map/core/widgets/square_switch.dart';
 import 'package:travel_color_map/app.dart';
 import 'package:travel_color_map/features/settings/settings_screen.dart';
@@ -14,6 +15,9 @@ import 'package:travel_color_map/core/storage/visit_store.dart';
 import 'package:travel_color_map/core/theme/app_theme.dart';
 
 void main() {
+  // 앞 시험이 읽던 자산을 붙들고 있으면 다음 시험이 멈춘다
+  tearDown(rootBundle.clear);
+
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test('toggle saves and reloads', () async {
@@ -39,6 +43,34 @@ void main() {
     }
     expect(find.text('국내 지역 찾기'), findsOneWidget);
     expect(find.byKey(const Key('map-summary')), findsOneWidget);
+  });
+
+  testWidgets('국내에 없는 이름은 버튼 하나로 해외에서 이어 찾고, 아주 작은 비율도 수로 보인다', (tester) async {
+    expect(percent(1, 12557), '0.008%');
+    expect(percent(0, 256), '0%');
+    expect(percent(2, 3559), '0.06%');
+    expect(percent(256, 256), '100%');
+    PhotoStore.setInstanceForTest(await PhotoStore.forTest(Directory.systemTemp.createTempSync('p')));
+    SharedPreferences.setMockInitialValues({'guide_seen_v1': true});
+    MapPrefs.resetForTest();
+    await MapPrefs.load();
+    await tester.pumpWidget(TravelColorMapApp(store: await VisitStore.load()));
+    Future<void> until(Finder f) async {
+      for (var i = 0; i < 150 && f.evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(f, findsWidgets);
+    }
+
+    await until(find.byKey(const Key('map-summary')));
+    await tester.tap(find.byKey(const Key('region-find')));
+    await until(find.byKey(const Key('region-search')));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(find.byKey(const Key('region-search')), '오사카');
+    await until(find.byKey(const Key('search-other')));
+    await tester.tap(find.byKey(const Key('search-other')));
+    await until(find.text('오사카부', findRichText: true));
   });
 
   testWidgets('다녀온 곳에서 국내와 해외를 바꾸면 목록과 지도가 함께 바뀐다', (tester) async {

@@ -341,8 +341,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const _Section('앱'),
                 _Row(
                   key: const Key('exit-once'),
-                  title: '뒤로 가기',
-                  subtitle: prefs.exitOnce ? '한 번 눌러 닫기' : '두 번 눌러 닫기',
+                  title: '뒤로 가기 한 번에 앱 닫기',
                   onTap: () => prefs.setExitOnce(!prefs.exitOnce),
                   trailing: SquareSwitch(value: prefs.exitOnce, onChanged: prefs.setExitOnce),
                 ),

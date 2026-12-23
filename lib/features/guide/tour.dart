@@ -15,7 +15,7 @@ abstract class TourPage {
   void openList();
 
   /// 이 지도의 다녀온 곳 목록. 지도를 아직 읽는 중이면 null. [headRoom]은 목록 위에 비울 높이.
-  Widget? visitList({bool search = false, int? tab, double headRoom = 0});
+  Widget? visitList({bool search = false, int? tab, double headRoom = 0, VoidCallback? searchOther});
 
   /// 목록에서 고른 곳으로 간다.
   Future<void> goTo(String code);

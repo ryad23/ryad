@@ -37,12 +37,24 @@ class _ColorSheetState extends State<_ColorSheet> {
   @override
   Widget build(BuildContext context) => SizedBox(
     height: MediaQuery.sizeOf(context).height * 0.8,
-    child: ListView.separated(
-      key: const Key('color-sheet'),
-      padding: const EdgeInsets.only(bottom: 24),
-      itemCount: AppColors.accentSets.length,
-      separatorBuilder: (_, _) => const Divider(height: 1, indent: 20, endIndent: 20),
-      itemBuilder: (context, s) => _set(s),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: Text('색 조합', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.5)),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: ListView.separated(
+            key: const Key('color-sheet'),
+            padding: const EdgeInsets.only(bottom: 24),
+            itemCount: AppColors.accentSets.length,
+            separatorBuilder: (_, _) => const Divider(height: 1, indent: 20, endIndent: 20),
+            itemBuilder: (context, s) => _set(s),
+          ),
+        ),
+      ],
     ),
   );
 
