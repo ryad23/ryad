@@ -14,6 +14,12 @@ abstract class TourPage {
   /// 다녀온 곳 목록을 연다(하단 '다녀온 곳').
   void openList();
 
+  /// 이 지도의 다녀온 곳 목록. 지도를 아직 읽는 중이면 null. [headRoom]은 목록 위에 비울 높이.
+  Widget? visitList({bool search = false, int? tab, double headRoom = 0});
+
+  /// 목록에서 고른 곳으로 간다.
+  Future<void> goTo(String code);
+
   /// 지금 탭 번호(안내가 끝나면 되돌린다).
   int get tourLayer;
 
@@ -46,6 +52,9 @@ class Tour extends ChangeNotifier {
   static final instance = Tour._();
 
   final pages = <RegionScope, TourPage>{};
+
+  /// 하단 메뉴를 그 지도로 바꾼다(앱 틀이 넣는다). 목록에서 국내와 해외를 오갈 때 쓴다.
+  void Function(RegionScope scope)? showScope;
 
   /// 안내용으로 잠깐 칠해 보이는 곳(저장 키)과 빗금으로 보이는 곳.
   final fill = <String>{};

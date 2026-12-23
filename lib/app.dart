@@ -113,6 +113,7 @@ class _HomeShellState extends State<HomeShell> {
     HomeShell.restoreIndex = null;
     HomeShell.currentIndex = _i;
     _tour.addListener(_onTour);
+    _tour.showScope = _showScope;
     // 처음 켜면 실제 화면 위에서 사용 안내를 한다(설정에서 다시 볼 수 있다).
     if (!MapPrefs.current.guideSeen) {
       Future<void>.delayed(const Duration(milliseconds: 900), () {
@@ -124,6 +125,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     _tour.removeListener(_onTour);
+    if (_tour.showScope == _showScope) _tour.showScope = null;
     super.dispose();
   }
 
@@ -132,6 +134,8 @@ class _HomeShellState extends State<HomeShell> {
     if (_tour.active && _opened.length < 3) setState(() => _opened.addAll(const [0, 1, 2]));
     if (_tour.active && _tour.homeTab != _index) setState(() => _index = _tour.homeTab);
   }
+
+  void _showScope(RegionScope scope) => setState(() => _index = scope == RegionScope.korea ? 0 : 1);
 
   /// '다녀온 곳': 보던 지도(설정에서 누르면 마지막에 본 지도) 위로 목록을 연다.
   Future<void> _openList() async {

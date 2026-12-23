@@ -41,6 +41,40 @@ void main() {
     expect(find.byKey(const Key('map-summary')), findsOneWidget);
   });
 
+  testWidgets('다녀온 곳에서 국내와 해외를 바꾸면 목록과 지도가 함께 바뀐다', (tester) async {
+    PhotoStore.setInstanceForTest(await PhotoStore.forTest(Directory.systemTemp.createTempSync('p')));
+    SharedPreferences.setMockInitialValues({'guide_seen_v1': true});
+    MapPrefs.resetForTest();
+    await MapPrefs.load();
+    final store = await VisitStore.load();
+    await store.toggle('korea:11110');
+    await store.toggle('world:FRA');
+    await tester.pumpWidget(TravelColorMapApp(store: store));
+    Future<void> until(Finder f) async {
+      for (var i = 0; i < 150 && f.evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(f, findsWidgets);
+    }
+
+    await until(find.byKey(const Key('map-summary')));
+    await tester.tap(find.byKey(const Key('visit-list')));
+    await until(find.text('종로구', findRichText: true));
+    await tester.tap(find.byKey(const Key('list-world')));
+    await until(find.text('나라 1'));
+    expect(find.text('종로구', findRichText: true), findsNothing);
+    expect(HomeShell.currentIndex, 1); // 뒤의 지도와 하단 메뉴도 해외로
+    await tester.tap(find.text('나라 1'));
+    await until(find.text('프랑스', findRichText: true));
+    await tester.tap(find.text('프랑스', findRichText: true).last);
+    await until(find.byKey(const Key('selection-panel'))); // 고르면 해외 지도에서 그곳으로 간다
+    expect(HomeShell.currentIndex, 1);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  });
+
   testWidgets('뒤로가기는 두 번 눌러야 꺼지고, 설정에서 한 번으로 바꾼다', (tester) async {
     PhotoStore.setInstanceForTest(await PhotoStore.forTest(Directory.systemTemp.createTempSync('p')));
     SharedPreferences.setMockInitialValues({'guide_seen_v1': true});

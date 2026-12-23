@@ -1623,32 +1623,42 @@ class _ColoringMapPageState extends State<ColoringMapPage>
   }
 
   Future<void> _openVisits({bool search = false, int? tab}) async {
+    final picked = await showModalBottomSheet<(RegionScope, String)>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _ScopeSheet(initial: widget.scope, search: search, tab: tab),
+    );
+    if (picked != null) await Tour.instance.pages[picked.$1]?.goTo(picked.$2);
+  }
+
+  @override
+  Future<void> goTo(String code) => _goTo(code);
+
+  @override
+  Widget? visitList({bool search = false, int? tab, double headRoom = 0}) {
+    if (!mounted || _map == null || (widget.scope == RegionScope.korea && _ri == null)) return null;
     final only = _countries, shown = _shownLevels, levels = _levels;
     Future<List<_Visit>> cut(Future<List<_Visit>> all) async =>
         only.isEmpty ? await all : (await all).where((v) => only.contains(v.top)).toList();
-    final code = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      builder: (c) => _VisitSheet(
-        only: only.length == 1 ? (only.first, _anyName(only.first)) : null,
-        some: only.length > 1,
-        load: () => cut(_visits()),
-        loadAll: () => cut(_allRegions()),
-        tops: () async => {
-          for (final e in (await _tops()).entries)
-            if (only.isEmpty || only.contains(e.key)) e.key: e.value,
-        },
-        search: _search,
-        shapes: _miniShapes,
-        photos: _photos,
-        scope: widget.scope == RegionScope.korea ? '국내' : '해외',
-        topUnit: widget.scope == RegionScope.korea ? '시도' : '나라',
-        levels: [for (final i in shown) levels[i]],
-        initialTab: math.max(0, shown.indexOf(tab ?? _layer)),
-        autofocus: search,
-      ),
+    return _VisitSheet(
+      only: only.length == 1 ? (only.first, _anyName(only.first)) : null,
+      some: only.length > 1,
+      load: () => cut(_visits()),
+      loadAll: () => cut(_allRegions()),
+      tops: () async => {
+        for (final e in (await _tops()).entries)
+          if (only.isEmpty || only.contains(e.key)) e.key: e.value,
+      },
+      search: _search,
+      shapes: _miniShapes,
+      photos: _photos,
+      scope: widget.scope,
+      topUnit: widget.scope == RegionScope.korea ? '시도' : '나라',
+      levels: [for (final i in shown) levels[i]],
+      initialTab: math.max(0, shown.indexOf(tab ?? _layer)),
+      autofocus: search,
+      headRoom: headRoom,
     );
-    if (code != null) await _goTo(code);
   }
 
   static final _index = <String, List<List<dynamic>>>{};
@@ -3617,6 +3627,126 @@ class _Visit {
 
 /// 다녀온 곳 목록과 지역 찾기. 줄을 누르면 그 코드를 돌려주고 닫힌다.
 /// 지도와 같은 단계 탭으로 나눠 보고, 시도(국내)나 나라(해외)로 묶는다. 하나만 골라 몇 곳 중 몇 곳인지도 본다.
+/// 다녀온 곳 창. 맨 위에서 국내와 해외를 바꾸면 목록과 함께 뒤의 지도, 하단 메뉴도 바뀐다.
+class _ScopeSheet extends StatefulWidget {
+  const _ScopeSheet({required this.initial, required this.search, required this.tab});
+
+  final RegionScope initial;
+  final bool search;
+  final int? tab;
+
+  @override
+  State<_ScopeSheet> createState() => _ScopeSheetState();
+}
+
+class _ScopeSheetState extends State<_ScopeSheet> {
+  static const _head = 52.0;
+  late RegionScope _scope = widget.initial;
+
+  /// 한 번 연 목록은 다시 만들지 않는다.
+  final _lists = <RegionScope, Widget>{};
+  Timer? _wait;
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    super.dispose();
+  }
+
+  void _show(RegionScope scope) {
+    if (scope == _scope) return;
+    Tour.instance.showScope?.call(scope);
+    setState(() {
+      _scope = scope;
+      _lists.clear(); // 지도가 바뀌면 단계와 고른 나라도 다시 읽는다
+    });
+  }
+
+  Widget? _list(double head) {
+    final hit = _lists[_scope];
+    if (hit != null) return hit;
+    final first = _scope == widget.initial;
+    final list = Tour.instance.pages[_scope]?.visitList(
+      search: first && widget.search,
+      tab: first ? widget.tab : null,
+      headRoom: head,
+    );
+    if (list != null) return _lists[_scope] = list;
+    // 처음 여는 지도는 읽을 때까지 잠깐 기다린다.
+    _wait?.cancel();
+    _wait = Timer(const Duration(milliseconds: 80), () {
+      if (mounted) setState(() {});
+    });
+    return null;
+  }
+
+  Widget _tab(RegionScope scope, String label, IconData icon, IconData filled) {
+    final on = scope == _scope;
+    final color = on ? AppColors.ink : AppColors.muted;
+    return Semantics(
+      selected: on,
+      button: true,
+      child: InkWell(
+        key: Key('list-${scope.name}'),
+        onTap: () => _show(scope),
+        child: Container(
+          height: _head,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(on ? filled : icon, size: 24, color: color),
+              const SizedBox(width: 7),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 20,
+                  letterSpacing: -0.4,
+                  fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final head = Tour.instance.showScope == null ? 0.0 : _head; // 지도 한 장만 띄운 때는 바꿀 곳이 없다
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (head > 0)
+          Padding(
+            padding: const EdgeInsets.only(left: 10),
+            child: Row(
+              children: [
+                _tab(RegionScope.korea, '국내', Icons.map_outlined, Icons.map),
+                const SizedBox(width: 8),
+                _tab(RegionScope.world, '해외', Icons.public_outlined, Icons.public),
+              ],
+            ),
+          ),
+        Flexible(
+          child: KeyedSubtree(
+            key: ValueKey(_scope),
+            child:
+                _list(head) ??
+                SizedBox(
+                  height: MediaQuery.sizeOf(context).height * 0.88 - head,
+                  child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _VisitSheet extends StatefulWidget {
   const _VisitSheet({
     required this.load,
@@ -3632,9 +3762,11 @@ class _VisitSheet extends StatefulWidget {
     this.only,
     this.some = false,
     this.autofocus = false,
+    this.headRoom = 0,
   });
 
   final bool autofocus;
+  final double headRoom;
 
   /// 지도에서 골라 둔 나라(코드, 이름). 있으면 그 나라 것만 보인다.
   final (String, String)? only;
@@ -3653,7 +3785,7 @@ class _VisitSheet extends StatefulWidget {
   /// 작은 지도에 쓸 모양(바탕, 다녀온 곳마다).
   final Future<(List<RegionShape>, Map<String, RegionShape>)> Function(String top, List<_Visit> rows) shapes;
   final PhotoStore? photos;
-  final String scope;
+  final RegionScope scope;
   final String topUnit;
 
   /// (탭 이름, 단계)
@@ -3715,7 +3847,7 @@ class _VisitSheetState extends State<_VisitSheet> {
     return out..sort(_byPlace);
   }();
   MapPrefs get _prefs => MapPrefs.current;
-  String _favKey(_Visit v) => '${widget.scope == '국내' ? 'korea' : 'world'}:${v.code}';
+  String _favKey(_Visit v) => '${widget.scope.name}:${v.code}';
   bool _isFav(_Visit v) => _prefs.isFavorite(_favKey(v));
 
   static String _norm(String s) => s.replaceAll(' ', '').toLowerCase();
@@ -3801,7 +3933,7 @@ class _VisitSheetState extends State<_VisitSheet> {
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       // 목록이 짧아도 화면 대부분을 차지하게 연다(작게 열리면 보기 힘들다).
       child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.88 - MediaQuery.viewInsetsOf(context).bottom,
+        height: MediaQuery.sizeOf(context).height * 0.88 - widget.headRoom - MediaQuery.viewInsetsOf(context).bottom,
         child: FutureBuilder<List<_Visit>>(
           future: searching
               ? (_found ?? Future.value(const <_Visit>[]))
@@ -4046,7 +4178,7 @@ class _VisitSheetState extends State<_VisitSheet> {
                         Text(
                           _q.trim().isEmpty || _composing
                               ? ''
-                              : widget.scope == '국내'
+                              : widget.scope == RegionScope.korea
                               ? '국내에서 찾지 못했어요. 해외 지역은 해외 탭에서 찾아요.'
                               : '해외에서 찾지 못했어요.',
                           style: TextStyle(fontSize: 14.5, color: AppColors.muted, height: 1.5),
@@ -4152,7 +4284,7 @@ class _VisitSheetState extends State<_VisitSheet> {
         onAction = () => setState(() => _mode = 0);
       }
     } else if (_favOnly) {
-      final anyFav = _prefs.favorites.any((k) => k.startsWith(widget.scope == '국내' ? 'korea:' : 'world:'));
+      final anyFav = _prefs.favorites.any((k) => k.startsWith('${widget.scope.name}:'));
       text = !anyFav ? '즐겨찾기가 비어 있어요.' : '${topName ?? label} 즐겨찾기가 없어요.';
       if (anyFav && _top != null && widget.only == null) {
         action = '${widget.allTops} 보기';
@@ -4264,7 +4396,7 @@ class _VisitSheetState extends State<_VisitSheet> {
       if (_long(right)) right,
     ];
     return InkWell(
-      onTap: () => Navigator.pop(context, v.code),
+      onTap: () => Navigator.pop(context, (widget.scope, v.code)),
       child: Container(
         constraints: const BoxConstraints(minHeight: 52),
         padding: const EdgeInsets.fromLTRB(20, 6, 4, 6),
